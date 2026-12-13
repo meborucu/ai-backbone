@@ -169,3 +169,4 @@ project's name: the backbone is public and knows no project (spec 024). A
 - [ ] 2026-12-13, n-29d2c0: .ai-backbone/fleet-lane.sh: a lane can merge an unsigned commit into a repo whose server puller demands every commit signed, and then nothing reaches live until someone moves the trust point by hand. Sign a lane's merge with the Mac's key, or refuse the merge where the repo requires signatures.
 - [ ] 2026-12-13, n-e9f566: just save in a group shell: 'just save msg' with an unstaged change under src/ said nothing to save twice; only 'just save msg path' committed it
 - [ ] 2026-12-13, n-d017cf: README.md line 44 tells people to git clone github.com/yerlytech/ai-backbone; the repository is github.com/yerly-tech/ai-backbone
+- [ ] 2026-12-13, n-353fb8: .ai-backbone/fleet-lane.sh gate_lock: no queue order, a lane whose worker was done waited almost four hours while later lanes took the lock; make it first-come-first-served
