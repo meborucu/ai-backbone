@@ -163,3 +163,4 @@ project's name: the backbone is public and knows no project (spec 024). A
 - [ ] 2026-12-13, n-11b69c: startup context: with extra working directories (forks/games/labs/products) each carrying .claude/skills copies, the same 12 skills are listed five times at session start; one copy should be enough, and session-start output should be trimmed to what the agent acts on
 - [ ] 2026-12-13, n-b4e675: just save: with no paths it said nothing new while tracked src files were modified; with paths it committed them
 - [ ] 2026-12-13, n-d369e9: just session-start: add a SessionStart hook with matcher clear so /clear hands off to a clean context in the same window; measured working 2026-12-13
+- [ ] 2026-12-13, n-3fadd2: just save: with no paths it said nothing to save while a new untracked file sat in src/ (staged too); it should name untracked files or save them
