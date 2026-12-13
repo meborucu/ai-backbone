@@ -170,3 +170,4 @@ project's name: the backbone is public and knows no project (spec 024). A
 - [ ] 2026-12-13, n-e9f566: just save in a group shell: 'just save msg' with an unstaged change under src/ said nothing to save twice; only 'just save msg path' committed it
 - [ ] 2026-12-13, n-d017cf: README.md line 44 tells people to git clone github.com/yerlytech/ai-backbone; the repository is github.com/yerly-tech/ai-backbone
 - [ ] 2026-12-13, n-353fb8: .ai-backbone/fleet-lane.sh gate_lock: no queue order, a lane whose worker was done waited almost four hours while later lanes took the lock; make it first-come-first-served
+- [ ] 2026-12-13, n-e8e632: just panel: says there is no fleet when the fleet's state lives outside .ai-backbone/fleet.conf; it should find the running fleet or say where it looked
