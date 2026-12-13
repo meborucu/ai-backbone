@@ -165,3 +165,4 @@ project's name: the backbone is public and knows no project (spec 024). A
 - [ ] 2026-12-13, n-d369e9: just session-start: add a SessionStart hook with matcher clear so /clear hands off to a clean context in the same window; measured working 2026-12-13
 - [ ] 2026-12-13, n-3fadd2: just save: with no paths it said nothing to save while a new untracked file sat in src/ (staged too); it should name untracked files or save them
 - [ ] 2026-12-13, n-d1837e: graphify: used in 28 of 463 Claude sessions over 7 days (grep/rg in 454), not seen in opencode; measure whether it saves tokens on a real question or drop it from the rules and startup
+- [ ] 2026-12-13, n-26d8bf: just sync-rules: the .claude/skills copies in every group shell are listed again per additional working directory, about 5K tokens of a 45K session start; write them once or let a shell opt out
