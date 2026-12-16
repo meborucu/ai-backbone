@@ -219,6 +219,7 @@ lane_wants() {
     shell) [ "$id" = shell ]; return ;;
     suite) [ "$id" = suite ]; return ;;
     notes) [ "$id" = notes ]; return ;;
+    gate) [ "$id" = gate ]; return ;;
     local) [ "$id" = local ]; return ;;
     doctorwin) [ "$id" = doctorwin ]; return ;;
     setup) [ "$id" = setup ]; return ;;
