@@ -83,8 +83,9 @@ it again rewrites only what changed and says `unchanged` for the rest.
   the timer is loaded (systemd's `OnActiveSec`, launchd's first `StartInterval`
   firing), the next ones an interval apart. The self-test reads both values
   from the files install wrote and fails above 120 seconds.
-- A systemd user timer and a Windows task run while their user is logged in. To keep it running
-  after logging out: `loginctl enable-linger`.
+- A systemd user timer and a Windows task run while their user is logged in. To keep a
+  systemd timer running after logging out: `loginctl enable-linger`. A Windows task has no
+  such switch here; it stops at log-off.
 - `just fleet-uninstall` unloads and removes the files `timers.installed`
   lists, and, without that list, only files with the fleet's own names that
   carry the line install writes into each. Running lanes finish on their own;
