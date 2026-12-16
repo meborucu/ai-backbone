@@ -146,6 +146,17 @@ g48_alpha_head=$(git -C repos/alpha rev-parse HEAD)
 g48_beta_head=$(git -C repos/beta rev-parse HEAD)
 check "just save shell commits the shell's own files and no repository" \
   "just save shell 'chore: shell' && [ \"\$(git log -1 --format=%s)\" = 'chore: shell' ] && git show --name-only --format= HEAD | grep -qxF .gitignore && [ \"\$(git -C repos/alpha rev-parse HEAD)\" = '$g48_alpha_head' ] && [ \"\$(git -C repos/beta rev-parse HEAD)\" = '$g48_beta_head' ]"
+# n-c1dac2: a tracked file at the shell's root outside every project's own
+# paths (src/) was never taken by `just save <project>`, which then said
+# "Nothing new to save" as if all were saved. It now names the file and the
+# recipe that takes it.
+mkdir -p src; printf 'one\n' > src/tool.py
+just save shell 'chore: a tool at the shell root' >/dev/null 2>&1
+printf 'two\n' >> src/tool.py
+check "a project save with nothing new for it names the shell's other changes, not 'nothing new' alone" \
+  "says 'src/tool.py' just save alpha 'feat: nothing for alpha' && says 'just save shell' just save alpha 'feat: nothing for alpha'"
+check "and that save left the file unsaved, for just save shell to take" \
+  "[ -n \"\$(git status --porcelain -- src/tool.py)\" ] && just save shell 'chore: tool change' && [ -z \"\$(git status --porcelain -- src/tool.py)\" ]"
 git init -q --bare "$tmp/g48-shell.git"
 git remote add origin "$tmp/g48-shell.git"
 g48_alpha_remote=$(git -C "$tmp/g48-alpha.git" rev-parse main)
