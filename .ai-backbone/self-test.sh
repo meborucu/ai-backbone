@@ -7586,6 +7586,8 @@ check "the preamble opencode receives says never begin a command with a variable
   "grep -Fq 'Never begin a command with a variable assignment; put multi-step logic in a recipe or a test file.' \"\$dprompt\""
 check "the preamble opencode receives says a worker closes what it opens" \
   "grep -Fq 'A worker closes what it opens: a test or recipe that boots a simulator, emulator, browser or app shuts it on exit (a trap) unless it was already running, and a CPU-load helper (yes, stress) is stopped by its PID in the same command.' \"\$dprompt\""
+check "the preamble opencode receives says a timing test that fails under background priority is re-run at normal priority" \
+  "grep -Fq 'Re-run that test alone at normal priority before you chase it, and name it in the report.' \"\$dprompt\""
 check "the config the fake receives denies the grok list and the shell wrappers, turns autoupdate off, and blocks web fetch and outside paths" \
   "oc_config_ok && [ \"\$(cat \"\$dprompt.projectdisable\")\" = 1 ]"
 check "the default ladder is the two opencode-go models and does not name kimi-k3 (n-061941)" \
