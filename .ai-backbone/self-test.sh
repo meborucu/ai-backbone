@@ -3591,6 +3591,16 @@ check "just upstream --refresh is a real run, and offline it says so" \
 rm -f .git/ai-backbone.last-check .git/ai-backbone.last-upstream
 check "session-start asks no source for anything while offline" "! says '[(]weekly check[)]' just session-start && [ ! -e .git/ai-backbone.last-upstream ] && [ ! -e .git/ai-backbone.last-check ]"
 check "session-start shows FRESHNESS, and offline it still finishes" "says '=== FRESHNESS' just session-start && says offline just session-start"
+# n-92059d: a project's own freshness-extra recipe prints inside the block.
+cp Justfile "$tmp/Justfile.fx"
+check "no freshness-extra recipe: session-start prints nothing of it" "! says 'freshness-extra|FX-LINE' just session-start"
+printf '\nfreshness-extra:\n    @echo "Behind: FX-LINE box has 3 upgradable packages"\n' >> Justfile
+check "a freshness-extra recipe's lines appear in session-start" "says 'Behind: FX-LINE box has 3' just session-start"
+cp "$tmp/Justfile.fx" Justfile; printf '\nfreshness-extra:\n    @exit 3\n' >> Justfile
+check "a failing freshness-extra is one line and session-start exits 0" "just session-start >'$tmp/fx.out' 2>&1 && [ \$(grep -c 'freshness-extra: failed' '$tmp/fx.out') -eq 1 ]"
+cp "$tmp/Justfile.fx" Justfile; printf '\nfreshness-extra:\n    @sleep 30\n' >> Justfile
+check "a slow freshness-extra is one line and session-start exits 0" "just session-start >'$tmp/fx.out' 2>&1 && [ \$(grep -c 'freshness-extra: no answer' '$tmp/fx.out') -eq 1 ]"
+cp "$tmp/Justfile.fx" Justfile
 # Until 3.19.1 a source that could not be read was never counted blind: the
 # reason landed in the column the summary read from, so a report that read
 # nothing at all still ended with "Everything watched is current". An unknown

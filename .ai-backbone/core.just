@@ -1513,6 +1513,33 @@ _session-start-body:
       fresh=$("$(just _py)" .ai-backbone/upstream.py --freshness 2>&1) || fresh="${fresh:+$fresh$'\n'}upstream: could not run -> just upstream"
       if [ -n "$fresh" ]; then printf '\n%s\n' "$fresh"; fi
     fi
+    # n-92059d: the project's own freshness lines. A Justfile recipe named
+    # freshness-extra (a server's upgradable packages, a pending reboot, image
+    # tags against their pins) prints inside the block, same rule: a line that
+    # says Behind is the first job. No recipe: nothing runs, nothing prints.
+    # Ten seconds at most (no GNU timeout on macOS: a background job and a
+    # poll); a failing or slow recipe is one line and the session goes on.
+    if [ "$layout" = single ] && just --summary 2>/dev/null | tr ' ' '\n' | grep -qx freshness-extra; then
+      fx=$(mktemp 2>/dev/null || echo "${TMPDIR:-/tmp}/fx.$$")
+      just freshness-extra >"$fx" 2>&1 &
+      fxpid=$!
+      fxi=0
+      while kill -0 "$fxpid" 2>/dev/null && [ "$fxi" -lt 100 ]; do sleep 0.1; fxi=$((fxi+1)); done
+      if kill -0 "$fxpid" 2>/dev/null; then
+        kill "$fxpid" 2>/dev/null || true
+        fxline="freshness-extra: no answer in 10 seconds -> just freshness-extra"
+      elif wait "$fxpid"; then
+        fxline=""
+      else
+        fxline="freshness-extra: failed -> just freshness-extra"
+      fi
+      if [ -n "$fxline" ]; then fxout="$fxline"; else fxout=$(head -c 4000 "$fx"); fi
+      rm -f "$fx"
+      if [ -n "$fxout" ]; then
+        if [ -z "${fresh:-}" ]; then printf '\n=== FRESHNESS (project) ===\n'; fi
+        printf '%s\n' "$fxout"
+      fi
+    fi
     # n-058e8b: only the desk prints the machine's list. Any other checkout
     # stays quiet. The mark is local git config, set by the installer.
     if [ "$(git config --local --get ai-backbone.desk 2>/dev/null || true)" = "true" ]; then

@@ -611,6 +611,14 @@ with a spec and a test that proves what it might have broken still holds.
 `just doctor` says when a tool on this machine is older than its pin, and when
 a project with a language has no watch list yet.
 
+A project that deploys somewhere can add its own lines to the block (upgradable
+packages on a server, a pending reboot, image tags against their pins). Put a
+recipe named `freshness-extra` in the project's `Justfile`; `just session-start`
+runs it and prints what it says inside the FRESHNESS block, and a line that says
+`Behind:` is a first job like any other. It gets ten seconds. A recipe that fails
+or is too slow is one line saying so, and the session still starts. With no such
+recipe nothing runs and nothing prints.
+
 Each session also reads the project's own dependencies: every `Cargo.lock`
 against the RustSec advisories and OSV, which adds GitHub's `GHSA-*` ids, and
 every `package.json` (node_modules
