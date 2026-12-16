@@ -13,6 +13,8 @@ made one commit again.
 
 ## [Unreleased]
 
+**The opencode pin moves from 2.3.2 to 2.5.1, the version Homebrew ships (issue #31).** `just upstream` no longer reports the delegate worker's opencode as behind.
+
 **The upstream cache and the advisory cache no longer stop on Windows when another process holds a cache file open.** `upstream.py` renamed those cache files with a bare `os.replace` / `rename`, which fails with WinError 5 while an editor or scanner has the file open. `just tools-update` never calls these renames; they run in the upstream and advisory lookups. On Windows the renames now retry up to six times (about three seconds in all) before giving up, and a permission error that stays is still raised; Linux and macOS make the same single call as before. `.ai-backbone/upstream-rename-test.py` holds a file open and renames over it, simulates a refused directory rename and expects the old advisory database to come back, and expects a non-Windows permission error to propagate without sleeping.
 
 **`just doctor` on Git Bash says whether Python 3.11 or newer is there (issue #22).** It finds Python the way `upstream.py` does, so the Microsoft Store's `python3` stub does not count, and when none is found it warns with `winget install --id Python.Python.3.11 -e` or `uv python install 3.12`.
