@@ -80,7 +80,8 @@ Chromium is an optional warning.
 (for example `~/projects`), follow the Linux path above. The commands below
 print one line saying they need WSL2 when run natively on Windows:
 
-- `fleet`, `fleet-install`, `fleet-uninstall`, `fleet-watch`
+- `fleet`, `fleet-watch` (`fleet-install` and `fleet-uninstall` run in Git Bash
+  through Task Scheduler, but the lanes those timers start still need WSL2)
 - `delegate`, `delegate-accept`, `delegate-drop`
 - `secrets-to-brain`, `secrets-to-keystore`
 - `vault-sweep`, `vault-sweep-install`, `vault-sweep-remove`
