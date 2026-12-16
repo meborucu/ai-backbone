@@ -239,6 +239,7 @@ lane_wants() {
     inbox) [ "$id" = inbox ]; return ;;
     recall) [ "$id" = recall ]; return ;;
     case) [ "$id" = case ]; return ;;
+    sweep) [ "$id" = sweep ]; return ;;
     *) printf 'unknown suite lane: %s\n' "${AI_BACKBONE_SUITE_LANE}" >&2; exit 2 ;;
   esac
 }
@@ -9129,7 +9130,7 @@ PY
 }
 vault_install_case() {
   local name=$1 os=$2
-  local home="$tmp/vault-home-$name" bin="$tmp/vault-bin-$name" settings script support host
+  local home="$tmp/vault-home-$name" bin="$tmp/vault-bin-$name" settings script support host ino1
   rm -rf "$home" "$bin"
   mkdir -p "$bin"
   vault_seed_settings "$home"
@@ -9150,12 +9151,15 @@ vault_install_case() {
   "$py" "$root/.ai-backbone/budget.py" sweep check "$settings" || { echo "sweep check failed"; cat "$settings"; return 1; }
   [ ! -e "$home/Library/LaunchAgents/ai-backbone.vault-sweep.plist" ] || { echo "a launchd plist was written"; return 1; }
   cp "$settings" "$tmp/vault-after-$name.json"
+  ino1=$(ls -i "$script" | awk '{ print $1 }')
   (
     cd "$root" && env -u XDG_DATA_HOME -u XDG_CONFIG_HOME \
       HOME="$home" PATH="$bin:$PATH" \
       just vault-sweep-install >"$tmp/vault-out-$name-2.txt" 2>&1
   ) || { echo "second install failed"; cat "$tmp/vault-out-$name-2.txt"; return 1; }
   grep -q 'already installed' "$tmp/vault-out-$name-2.txt" || { cat "$tmp/vault-out-$name-2.txt"; return 1; }
+  # n-2f9070: a timer that runs the script must never see it rewritten in place; a new file is renamed over it.
+  [ "$(ls -i "$script" | awk '{ print $1 }')" != "$ino1" ] || { echo "the sweep script was rewritten in place"; return 1; }
   cmp -s "$settings" "$tmp/vault-after-$name.json" || { echo "second install rewrote the settings"; return 1; }
   (
     cd "$root" && env -u XDG_DATA_HOME -u XDG_CONFIG_HOME \
