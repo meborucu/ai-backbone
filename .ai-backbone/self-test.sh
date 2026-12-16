@@ -239,6 +239,7 @@ lane_wants() {
     inbox) [ "$id" = inbox ]; return ;;
     recall) [ "$id" = recall ]; return ;;
     case) [ "$id" = case ]; return ;;
+    session) [ "$id" = session ]; return ;;
     *) printf 'unknown suite lane: %s\n' "${AI_BACKBONE_SUITE_LANE}" >&2; exit 2 ;;
   esac
 }
@@ -2056,6 +2057,12 @@ git commit -qm "chore: ahead 10" --no-verify
 check "ten ahead, publish-on-save unset: one line in WORKING TREE names the count and the fix" "publish_ahead_line 10"
 git config ai-backbone.publish-on-save false
 check "ten ahead with publish-on-save false says the same" "publish_ahead_line 10"
+# n-842b0b: in a group shell the line says `just publish shell`; the other
+# layouts keep `just publish` (checked above).
+cp .ai-backbone/project.toml "$tmp/pub-project.toml.bak" 2>/dev/null; pubhad=$?
+printf 'layout = "group"\n' > .ai-backbone/project.toml
+check "in a group shell the publish line says just publish shell" "just session-start 2>&1 | grep -q 'publish-on-save true; just publish shell\$'"
+if [ "$pubhad" = 0 ]; then cp "$tmp/pub-project.toml.bak" .ai-backbone/project.toml; else rm -f .ai-backbone/project.toml; fi
 git config ai-backbone.publish-on-save true
 check "publish-on-save true stays quiet however far main is" "! says 'commits ahead of origin/main' just session-start"
 git config --unset ai-backbone.publish-on-save

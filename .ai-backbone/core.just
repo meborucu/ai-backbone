@@ -1601,7 +1601,11 @@ _session-start-body:
           ''|*[!0-9]*) ;;
           *)
             if [ "$ahead" -ge 10 ]; then
-              echo "Publish: main is $ahead commits ahead of origin/main, and publish-on-save is off. Fix: git config ai-backbone.publish-on-save true; just publish"
+              # n-842b0b: in a group shell a bare `just publish` sends one
+              # project and the shell stays ahead; `just publish shell` sends it.
+              pubcmd="just publish"
+              [ "$(just _layout)" = group ] && pubcmd="just publish shell"
+              echo "Publish: main is $ahead commits ahead of origin/main, and publish-on-save is off. Fix: git config ai-backbone.publish-on-save true; $pubcmd"
             fi
             ;;
         esac
