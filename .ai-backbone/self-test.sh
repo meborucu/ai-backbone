@@ -458,7 +458,7 @@ check "uv comes first, and its answer is run to see its version" "pf_is '$pf/g' 
 check "a uv answer older than 3.11 is passed over like any other" "pf_is '$pf/h' '$pf/h/python'"
 check "with nothing 3.11 or later, the first Python 3 that runs answers" "pf_is '$pf/d' '$pf/d/python3'"
 check "with only stubs it answers the word python3, as before" "pf_is '$pf/e' 'python3'"
-check "just finds the Justfile with Git Bash's path conversion off, so \$py is set" "[ -n '\$py' ] && [ -n \"\$(env MSYS_NO_PATHCONV=1 just -f '$rootn/Justfile' _py)\" ]"
+check "just finds the Justfile with Git Bash's path conversion off, so \$py is set" "[ -n '$py' ] && [ -n \"\$(env MSYS_NO_PATHCONV=1 just -f '$rootn/Justfile' _py)\" ]"
 check "fleet.sh asks just _py of the core.just it sits beside"        "grep -qF 'just --justfile \"\$core\" _py' '$root/.ai-backbone/fleet.sh'"
 
 fi
