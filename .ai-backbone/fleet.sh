@@ -14,7 +14,8 @@
 #   fleet.sh regate <repo> <branch> [gate]   gate a kept branch again and accept it on green
 #   fleet.sh wait <job>              return when that job's lane has ended
 #   fleet.sh install | uninstall     the timers (the dispatcher and the monitor every minute, the governor every 5)
-#                                    (`just fleet-install`: launchd on macOS, systemd user timers on Linux)
+#                                    (`just fleet-install`: launchd on macOS, systemd user timers on Linux,
+#                                    Task Scheduler on Windows through Git Bash)
 #
 # Config: FLEET_CONF (a shell file the project owns; .ai-backbone/examples/fleet.conf).
 # State: FLEET_HOME (default ~/.cache/ai-backbone/fleet): jobs/<pool>/*.job wait there,
@@ -49,8 +50,8 @@
 #   - a refill planner writes only into a staging folder, and every file it wrote is checked
 #     like a queued job before it joins the queue; a refused one never does.
 # bash 3.2 and BSD tools (macOS) or GNU tools (Linux). Windows only through WSL2 (spec 055):
-# the dispatcher, the lanes and fleet-install need it. Git Bash on Windows runs `govern` and
-# `status` by hand, the quota reading, and says "needs WSL2" to fleet-install.
+# the dispatcher and the lanes need it. Git Bash on Windows runs `govern` and `status` by
+# hand, the quota reading, and fleet-install's timers through Task Scheduler (issue #28).
 
 FLEET_HOME=${FLEET_HOME:-$HOME/.cache/ai-backbone/fleet}
 J=$FLEET_HOME/jobs
@@ -2007,6 +2008,12 @@ TIMER_ENV="PATH FLEET_HOME FLEET_CONF FLEET_SRC FLEET_QUIET"
 timers_rec() { printf '%s' "$FLEET_HOME/timers.installed"; }
 agents_dir() { printf '%s' "$HOME/Library/LaunchAgents"; }
 units_dir() { printf '%s' "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"; }
+tasks_dir() { printf '%s' "$FLEET_HOME/timers"; }   # Windows: each task's script and definition
+windows() { case "$(os)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; esac; return 1; }
+# Git Bash turns an argument that starts with / into a path; schtasks' switches must reach it as typed.
+schtasks_() { MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' schtasks "$@"; }
+winpath() { if command -v cygpath > /dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
+sq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 # A launchd agent: every N seconds, the installed copy runs one command. AbandonProcessGroup:
 # launchd kills what is left in a job's process group when the job ends, and the lanes a
 # pass starts must outlive it.
@@ -2052,6 +2059,45 @@ timer_text() {  # name seconds
   printf '# %s\n[Unit]\nDescription=ai-backbone fleet: %s every %s seconds\n\n[Timer]\nOnActiveSec=%s\nOnUnitActiveSec=%s\nAccuracySec=1s\n\n[Install]\nWantedBy=timers.target\n' \
     "$TIMER_MARK" "$1" "$2" "$2" "$2"
 }
+# Windows: Task Scheduler starts a script of the fleet's own, which sets what launchd's
+# EnvironmentVariables and systemd's Environment= set, then runs the installed copy.
+task_script() {  # name command
+  local k
+  printf '#!/bin/bash\n# %s\n' "$TIMER_MARK"
+  for k in $TIMER_ENV MSYSTEM; do
+    [ -n "${!k:-}" ] && printf 'export %s=%s\n' "$k" "$(sq "${!k}")"
+  done
+  printf 'exec /bin/bash %s %s >> %s 2>&1\n' "$(sq "$FLEET_HOME/bin/fleet.sh")" "$2" "$(sq "$LOG_DIR/timer-$1.log")"
+}
+# Its task: every N seconds, for this user while logged in, on battery too, with no window
+# (conhost --headless). Parallel: a pass's lanes keep its task running, and IgnoreNew would
+# skip every pass after it; dispatch, govern and monitor each take their own lock instead.
+task_xml() {  # name seconds script
+  cat <<EOF
+<?xml version="1.0" encoding="UTF-16"?>
+<!-- $TIMER_MARK -->
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>ai-backbone fleet: $1 every $2 seconds; $TIMER_MARK</Description></RegistrationInfo>
+  <Triggers><TimeTrigger><StartBoundary>2000-01-01T00:00:00</StartBoundary><Repetition><Interval>PT$2S</Interval></Repetition><Enabled>true</Enabled></TimeTrigger></Triggers>
+  <Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <Enabled>true</Enabled>
+  </Settings>
+  <Actions Context="Author"><Exec><Command>conhost.exe</Command><Arguments>--headless "$(xml "$(winpath "$BASH")")" "$(xml "$(winpath "$3")")"</Arguments></Exec></Actions>
+</Task>
+EOF
+}
+# schtasks reads a task's XML only as UTF-16; the file kept is UTF-8, a copy goes to schtasks.
+task_create() {  # task name, xml file
+  local t="$2.utf16.$$" r=0
+  { printf '\377\376'; iconv -f UTF-8 -t UTF-16LE "$2"; } > "$t" && schtasks_ /Create /TN "$1" /XML "$(winpath "$t")" /F > /dev/null 2>&1 || r=1
+  rm -f "$t"; return $r
+}
 put_file() {  # path text: written only when it differs; prints new, changed or unchanged
   local t
   mkdir -p "$(dirname "$1")" || return 1
@@ -2063,10 +2109,13 @@ fleet_install() {
   load_conf
   local sys name sec cmd f g st uid rec loaded
   sys=$(os)
-  case "$sys" in Darwin|Linux) ;;
-    MINGW*|MSYS*|CYGWIN*) echo "fleet-install: needs WSL2 on Windows (the timers are launchd on macOS and systemd on Linux); run it inside WSL2"; exit 2 ;;
-    *) echo "fleet-install: $sys has no scheduler the fleet knows (launchd on macOS, systemd on Linux)"; exit 2 ;;
+  case "$sys" in Darwin|Linux|MINGW*|MSYS*|CYGWIN*) ;;
+    *) echo "fleet-install: $sys has no scheduler the fleet knows (launchd on macOS, systemd on Linux, Task Scheduler on Windows)"; exit 2 ;;
   esac
+  if windows; then
+    command -v schtasks > /dev/null 2>&1 || { echo "fleet-install: schtasks is not on PATH; Task Scheduler runs the timers on Windows"; exit 2; }
+    command -v iconv > /dev/null 2>&1 || { echo "fleet-install: iconv is not on PATH; Git Bash brings it"; exit 2; }
+  fi
   # The timers run the installed copy; FLEET_SRC lets a pass bring it up to date after a backbone update.
   install_self
   FLEET_CONF=$(cd "$(dirname "$FLEET_CONF")" && pwd)/$(basename "$FLEET_CONF")
@@ -2087,6 +2136,16 @@ fleet_install() {
         launchctl bootstrap "gui/$uid" "$f" > /dev/null 2>&1 || echo "  launchctl bootstrap gui/$uid $f failed: the file is written, the timer is not loaded"
       fi
       echo "  $name every $sec s: $f ($st)"
+    elif windows; then
+      f="$(tasks_dir)/ai-backbone-fleet-$name.sh"; g="$(tasks_dir)/ai-backbone-fleet-$name.xml"
+      st=$(put_file "$f" "$(task_script "$name" "$cmd")") || { echo "fleet-install: could not write $f"; exit 1; }
+      printf '%s\n' "$f" >> "$rec.new"
+      g_st=$(put_file "$g" "$(task_xml "$name" "$sec" "$f")") || { echo "fleet-install: could not write $g"; exit 1; }
+      printf '%s\n' "$g" >> "$rec.new"
+      if [ "$g_st" != unchanged ] || ! schtasks_ /Query /TN "ai-backbone-fleet-$name" > /dev/null 2>&1; then
+        task_create "ai-backbone-fleet-$name" "$g" || echo "  schtasks /Create ai-backbone-fleet-$name failed: the files are written, the timer is not loaded"
+      fi
+      echo "  $name every $sec s: task ai-backbone-fleet-$name, $f ($st) and $g ($g_st)"
     else
       f="$(units_dir)/ai-backbone-fleet-$name.service"; g="$(units_dir)/ai-backbone-fleet-$name.timer"
       st=$(put_file "$f" "$(service_text "$name" "$sec" "$cmd")") || { echo "fleet-install: could not write $f"; exit 1; }
@@ -2108,6 +2167,8 @@ $(fleet_timers)
 EOF
     echo "  They run while you are logged in; to keep them running after you log out: loginctl enable-linger"
   fi
+  windows && echo "  They run while you are logged in, with no window; schtasks /Query /TN ai-backbone-fleet-dispatch shows one."
+
   sort -u "$rec.new" > "$rec"; rm -f "$rec.new"
   echo "  They run $FLEET_HOME/bin/fleet.sh with $FLEET_CONF."
   echo "  Their own output: $LOG_DIR/timer-<name>.log; the events: $FLOG"
@@ -2119,7 +2180,8 @@ fleet_uninstall() {
   mkdir -p "$FLEET_HOME"
   # What install wrote, by its record; with no record, the fleet's own names that carry its mark.
   { [ -f "$rec" ] && cat "$rec"
-    ls "$(agents_dir)"/ai-backbone.fleet.*.plist "$(units_dir)"/ai-backbone-fleet-*.service "$(units_dir)"/ai-backbone-fleet-*.timer 2>/dev/null
+    ls "$(agents_dir)"/ai-backbone.fleet.*.plist "$(units_dir)"/ai-backbone-fleet-*.service "$(units_dir)"/ai-backbone-fleet-*.timer \
+      "$(tasks_dir)"/ai-backbone-fleet-*.xml "$(tasks_dir)"/ai-backbone-fleet-*.sh 2>/dev/null
   } | sort -u > "$rec.todo"
   while read -r f; do
     [ -f "$f" ] && grep -qF "$TIMER_MARK" "$f" || continue
@@ -2128,10 +2190,12 @@ fleet_uninstall() {
       *.plist) launchctl bootout "gui/$uid/${base%.plist}" > /dev/null 2>&1 ;;
       *.timer) systemctl --user disable --now "$base" > /dev/null 2>&1; units=1 ;;
       *.service) systemctl --user stop "$base" > /dev/null 2>&1; units=1 ;;
+      *.xml) schtasks_ /Delete /TN "${base%.xml}" /F > /dev/null 2>&1 ;;
     esac
     rm -f "$f" && { echo "removed $f"; n=$((n + 1)); }
   done < "$rec.todo"
   rm -f "$rec.todo" "$rec"
+  rmdir "$(tasks_dir)" 2> /dev/null   # install made it on Windows; only when nothing else is in it
   if [ "$n" -eq 0 ]; then echo "No fleet timers are installed for this user: nothing to remove."; return 0; fi
   [ $units = 1 ] && systemctl --user daemon-reload > /dev/null 2>&1
   echo "The fleet's timers are gone. Running lanes finish on their own; queued jobs wait for just fleet dispatch."
