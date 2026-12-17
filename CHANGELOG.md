@@ -13,7 +13,7 @@ made one commit again.
 
 ## [Unreleased]
 
-**Fork drafts have a `comment` kind (issue #4).** `just fork-draft <name> comment <number> "" body.md` drafts a reply on an existing upstream issue or pull request; `fork-approve <name> comment <number>` and `fork-post <name> comment <number>` approve and send it like an issue or pull request, so the approval covers its exact body and repository, and a changed character refuses the post. The `forks` self-test lane covers it against the stand-in forge.
+**Fork drafts have a `comment` kind (issue #4).** `just fork-draft <name> comment <number> "" body.md` drafts a reply on an existing upstream issue or pull request; `fork-approve <name> comment <number>` and `fork-post <name> comment <number>` approve and send it like an issue or pull request, so the approval covers its exact body and repository, and a changed character refuses the post. The `shell` self-test lane covers it against the stand-in forge.
 
 **The self-test's hourly vault hook check no longer fails on a machine that already has those hooks.** It started from the machine's own `.claude/settings.json`, so where the hourly vault hooks were already installed, the install-and-remove round trip could not tell its own hooks from the ones that were there. It now copies the settings, removes those hooks from the copy with `budget.py vault remove`, starts from the copy and compares the result with it.
 
