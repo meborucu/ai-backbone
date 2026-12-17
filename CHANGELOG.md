@@ -13,7 +13,7 @@ made one commit again.
 
 ## [Unreleased]
 
-**`just session-start` and the recipes that call `just` again work when `MSYS_NO_PATHCONV=1` is set (Windows, Git Bash).** Claude Code sets that variable, so the `--working-directory "$PWD"` these recipes passed to the native `just` stayed `/c/Users/...`, and `just` died with `could not run \`cygpath\` executable: ... (os error 267)`. They now pass `pwd -W` (a `C:/...` path; plain `pwd` where that is not available). Two checks in the session section of `self-test.sh` cover it. Part of #267.
+**`just session-start` and the recipes that call `just` again work when `MSYS_NO_PATHCONV=1` is set (Windows, Git Bash).** Claude Code sets that variable, so the `--working-directory "$PWD"` these recipes passed to the native `just` stayed `/c/Users/...`, and `just` died with `could not run \`cygpath\` executable: ... (os error 267)`. They now pass `pwd -W` (a `C:/...` path; plain `pwd` where that is not available). Two checks in the session section of `self-test.sh` cover it.
 
 **Windows install steps are in the docs, and the rules file says what works there today.** `CONTRIBUTING.md`, `README.md` and `docs/01-getting-started.md` now name the Git Bash prerequisites for the daily commands and list the recipes that still need WSL2, and the `Systems:` line of `AGENTS.md` no longer says Windows is not supported at all. The README's clone address points to the repository's current name, `yerly-tech`.
 
