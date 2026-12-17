@@ -8240,7 +8240,9 @@ freshness-sweep-install:
         support="$HOME/Library/Application Support/ai-backbone"
         mkdir -p "$support" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
         copy="$support/freshness-sweep.sh"
-        cp .ai-backbone/freshness-sweep.sh "$copy.new.$$" && chmod +x "$copy.new.$$" && mv -f "$copy.new.$$" "$copy"
+        cp .ai-backbone/freshness-sweep.sh "$copy.new.$$"
+        chmod +x "$copy.new.$$"
+        mv -f "$copy.new.$$" "$copy"
         label="ai-backbone.freshness-sweep"
         plist="$HOME/Library/LaunchAgents/$label.plist"
         printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
@@ -8275,7 +8277,9 @@ freshness-sweep-install:
         data="${XDG_DATA_HOME:-$HOME/.local/share}"
         mkdir -p "$data/ai-backbone" "$cfg/systemd/user" "$cfg/ai-backbone"
         copy="$data/ai-backbone/freshness-sweep.sh"
-        cp .ai-backbone/freshness-sweep.sh "$copy.new.$$" && chmod +x "$copy.new.$$" && mv -f "$copy.new.$$" "$copy"
+        cp .ai-backbone/freshness-sweep.sh "$copy.new.$$"
+        chmod +x "$copy.new.$$"
+        mv -f "$copy.new.$$" "$copy"
         unit="ai-backbone-freshness-sweep"
         timer="$cfg/systemd/user/$unit.timer"
         svc="$cfg/systemd/user/$unit.service"
@@ -8406,7 +8410,9 @@ vault-sweep-install: (_requires-wsl "vault-sweep-install")
     esac
     mkdir -p "$support" "$HOME/.claude"
     copy="$support/vault-sweep.sh"
-    cp .ai-backbone/vault-sweep.sh "$copy.new.$$" && chmod +x "$copy.new.$$" && mv -f "$copy.new.$$" "$copy"
+    cp .ai-backbone/vault-sweep.sh "$copy.new.$$"
+    chmod +x "$copy.new.$$"
+    mv -f "$copy.new.$$" "$copy"
     # The projects live beside the backbone, the same list `just projects` uses.
     root=$(just _backbone 2>/dev/null || true)
     if [ -z "$root" ]; then root=$(pwd -P); fi
