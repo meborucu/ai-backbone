@@ -2000,6 +2000,11 @@ st="$tmp/session-tools"
 cd "$st" || exit 1
 # The specs that are open. Until now a session began with the journal, the
 # commits and the backlog, and nothing said that a spec was half built.
+# k13: Claude Code sets MSYS_NO_PATHCONV=1, so a bare "$PWD" (/c/Users/...) reaches the
+# native just unconverted and its cygpath call dies with Windows error 267. The inner
+# calls pass a native path (pwd -W), and the recipe must run with the variable set.
+check "no recipe hands just a bare \$PWD as --working-directory (it is /c/... under MSYS_NO_PATHCONV)" "! grep -qF -e '--working-directory \"\$PWD' '$root/.ai-backbone/core.just'"
+check "session-start runs with MSYS_NO_PATHCONV=1 set (a Claude Code worker on Windows)" "! says 'os error 267' env MSYS_NO_PATHCONV=1 just session-start"
 check "session-start is quiet about specs while none is open" "says '^=== LAST COMMITS' just session-start && ! says '^Spec |docs/specs' just session-start"
 just spec 'first idea' >/dev/null 2>&1
 printf -- '---\nstatus: approved\n---\n\n# 002\n\n## Acceptance\n\n- [ ] never counted\n\n## Tasks\n\n- [x] one\n- [~] half done, which is open: it runs\n      on to a second line\n- [ ] three\n' > docs/specs/002-second.md
