@@ -402,7 +402,7 @@ of the job's own, removed when the job ends. Refused even inside those:
 `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.googleplay`, `~/.gnupg`,
 `~/Library/Keychains`, iCloud Drive, CodexBar's provider keys (`~/.config/codexbar`,
 `~/.codexbar`, `~/Library/Application Support/CodexBar`), every `brain/`
-folder, `.env` files, the
+folder, `.env`, `.envrc` and `.env.backbone` files, the
 crate, pub and npm credential files, and every other repository under
 `~/Desktop/projects`. The job's hooks are read only, so the worker cannot
 remove the hook that refuses a merge. The job log, where the worker's output
@@ -419,6 +419,14 @@ server outside the sandbox first (`TMPDIR=~/.cache/sccache-tmp`,
 server lives on in the job's deleted temp folder; if the sandbox cannot reach
 it, the job builds with `RUSTC_WRAPPER` empty and the report says so in an
 `sccache:` line.
+
+`.env.backbone` is loaded by every recipe and ignored by git, so a line a
+worker put there would run in your own recipes and never show in a diff.
+Every worker's deny list refuses it, read and write, beside `.env` and
+`.envrc`, and the sandbox does too. bubblewrap can hide only a file that is
+already there, so `just delegate` also compares the file before and after the
+worker: one the worker wrote is a `BREACH` and is removed; one it changed is a
+`BREACH` that says to read it before the next recipe.
 
 A new project, and `just template-update` on one already there, add Claude
 Code allow rules for those four commands when `WORKER` is set. A rule the
