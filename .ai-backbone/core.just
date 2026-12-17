@@ -5525,7 +5525,7 @@ save msg *paths:
           # hint would commit the project and leave these files unsaved.
           if printf '%s\n' "$names" | grep -qxF shell || git -C repos/shell rev-parse --is-inside-work-tree >/dev/null 2>&1; then
             echo "  A project here is named shell, so 'just save shell' saves that project, not these files."
-            echo "  Save the shell's files by path with git: git commit -m \"<message>\" -- <path>"
+            echo "  Save the shell's files by path with git: git add -- <path> && git commit -m \"<message>\" -- <path>"
           else
             echo "  Save them with: just save shell \"<message>\""
           fi
