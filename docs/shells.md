@@ -161,8 +161,9 @@ private remote. Neither command pushes to `upstream`.
 
 With a branch name, `fork-push` sends that local branch (`git push origin <branch>`)
 and leaves the fork's checkout alone, so a desk can push a pull-request branch
-without checking it out in the shared clone. The same rules check and the same
-scan run, over that branch's commits and tags instead of `HEAD`. A missing branch
+without checking it out in the shared clone. The rules check reads the rule files of that branch's tip, not the working tree, so a rule changed
+only on the branch is refused until you acknowledge it. The same
+scan runs, over that branch's commits and tags instead of `HEAD`. A missing branch
 or a `delegate/*` branch sends nothing. Without a branch, nothing changes.
 
 In a fork, that scan (before `fork-push`, `just publish` and a plain
