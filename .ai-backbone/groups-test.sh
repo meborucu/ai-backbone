@@ -701,6 +701,35 @@ check "a prek registration in a moved project's git config is kept aside, not ru
 check "a local move keeps copied scratch files only in the private shell" \
   "[ ! -e repos/g48-local/scratch.txt ] && grep -qx 'local scratch' brain/g48-local/local/scratch.txt && ! git -C repos/g48-local ls-files --error-unmatch scratch.txt >/dev/null 2>&1"
 
+# PR #81: a project already under repos/<name>/ is applied in place: the folder
+# stays, the shell files are copied out, nothing is cloned. With and without origin.
+for g48in in in-place-local in-place-origin; do
+  g48dir="repos/g48-$g48in"
+  mkdir -p "$g48dir"
+  git init -q -b main "$g48dir"
+  group_add_test_recipe "$g48dir"
+  mkdir -p "$g48dir/docs/specs"
+  printf 'in place app\n' > "$g48dir/app.txt"
+  printf 'in place spec\n' > "$g48dir/docs/specs/001-place.md"
+  git -C "$g48dir" add -A
+  git -C "$g48dir" commit -qm 'feat: in-place project' --no-verify
+done
+git clone -q --bare repos/g48-in-place-origin "$tmp/g48-in-place.git"
+git -C repos/g48-in-place-origin remote add origin "$tmp/g48-in-place.git"
+git -C repos/g48-in-place-origin fetch -q origin
+git -C repos/g48-in-place-origin branch -q --set-upstream-to=origin/main main
+for g48in in in-place-local in-place-origin; do
+  g48real=$(cd "repos/g48-$g48in" && pwd -P)
+  g48head=$(git -C "repos/g48-$g48in" rev-parse HEAD)
+  g48rc=0
+  HOME="$tmp/g48-add-home" GROUP_ADD_TEST_LOG="$tmp/g48-$g48in-test.log" just group-add "$g48real" --apply > "$tmp/g48-$g48in.out" 2>&1 || g48rc=$?
+  eval "g48rc_${g48in//-/_}=\$g48rc; g48head_${g48in//-/_}=\$g48head"
+done
+check "group-add apply on a project already under repos/ keeps the folder, copies the shell files and clones nothing" \
+  "[ \$g48rc_in_place_local -eq 0 ] && [ -f repos/g48-in-place-local/app.txt ] && [ -f docs/specs/g48-in-place-local/001-place.md ] && [ ! -e repos/g48-in-place-local/g48-in-place-local ] && [ \"\$(git -C repos/g48-in-place-local rev-list --count HEAD)\" = 2 ] && grep -qF 'Way back: the project stayed in' '$tmp/g48-in-place-local.out' && ! grep -qF 'move ' '$tmp/g48-in-place-local.out'"
+check "group-add apply on an in-place project with origin clones nothing and prints a way back that fits" \
+  "[ \$g48rc_in_place_origin -eq 0 ] && [ -f repos/g48-in-place-origin/app.txt ] && [ -f docs/specs/g48-in-place-origin/001-place.md ] && [ \"\$(git -C repos/g48-in-place-origin rev-parse HEAD~1)\" = \"\$g48head_in_place_origin\" ] && git -C repos/g48-in-place-origin remote get-url origin >/dev/null && ! grep -qE 'new clone|old project was not moved|back to' '$tmp/g48-in-place-origin.out' && grep -qF 'git -C' '$tmp/g48-in-place-origin.out' && grep -qF 'reset --hard HEAD~1' '$tmp/g48-in-place-origin.out'"
+
 g48fresh="$tmp/g48-fresh"
 git init -q -b main "$g48fresh"
 group_add_test_recipe "$g48fresh"

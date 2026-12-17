@@ -1514,7 +1514,13 @@ def apply_add(plan, fresh):
     run_project_tests(destination)
     write_public_profile(root, plan["name"])
     print(f"Added {plan['name']} to {root.as_posix()}.")
-    if plan["remote"]:
+    if project == destination:
+        print(f"Way back: the project stayed in {destination.as_posix()}; nothing was cloned or moved.")
+        if fresh:
+            print(f"  The full earlier history is in {archive.as_posix()}.")
+        else:
+            print(f"  The strip is the last local commit: git -C {destination.as_posix()} reset --hard HEAD~1 takes it back.")
+    elif plan["remote"]:
         print(f"Way back: the old project was not moved or deleted: {project.as_posix()}")
         print(f"  The new clone is {destination.as_posix()}; use the old folder to return without losing anything.")
     else:

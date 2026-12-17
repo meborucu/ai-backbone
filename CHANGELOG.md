@@ -13,7 +13,7 @@ made one commit again.
 
 ## [Unreleased]
 
-**`just group-add` no longer refuses a fresh repo that already sits in `repos/` (backlog n-ecf0a4).** The clash check counted the project's own folder as a second project named the same and said "already in this group" when no `[repos.<name>]` table existed yet. A project already at its place in the group is now not a clash, and the apply step leaves it where it is instead of cloning or moving it. `just self-test-lane shell` has a check for it.
+**`just group-add` no longer refuses a fresh repo that already sits in `repos/` (backlog n-ecf0a4).** The clash check counted the project's own folder as a second project named the same and said "already in this group" when no `[repos.<name>]` table existed yet. A project already at its place in the group is now not a clash, and the apply step leaves it where it is instead of cloning or moving it. The way-back lines for such a project say it stayed where it was, and how to take back the strip commit. `just self-test-lane shell` has checks for the dry run and for `--apply` in place, with and without `origin`.
 
 **`just self-test` finds Python on Git Bash when path conversion is off (issues #18, #19).** The suite asked `just -f "$root/Justfile" _py` with a POSIX path; `just` is a native program, so with `MSYS_NO_PATHCONV=1` set (Claude Code sets it) it read `C:\c\Users\...`, `$py` came out empty and every Python check failed. The suite now hands `just` the native form (`cygpath -m`, unchanged elsewhere) for that call and for the resolver checks, and a new check fails when `$py` is empty.
 
