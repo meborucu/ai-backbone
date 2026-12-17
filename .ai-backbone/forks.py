@@ -179,17 +179,6 @@ def sync_fork(name):
     print(f"Push is a separate approved step: just fork-push {name}")
 
 
-def rule_files(repo):
-    found = []
-    for root, dirs, files in os.walk(str(repo)):
-        dirs[:] = sorted(d for d in dirs if d != ".git")
-        for filename in sorted(files):
-            if filename in ("AGENTS.md", "CONTRIBUTING.md"):
-                path = Path(root) / filename
-                found.append((path.relative_to(repo).as_posix(), path))
-    return sorted(found, key=lambda item: item[0])
-
-
 def git_bytes(args, repo):
     try:
         result = subprocess.run(
@@ -203,23 +192,27 @@ def git_bytes(args, repo):
     return result.stdout
 
 
-def rule_blobs(repo, branch):
-    """The rule files of a local branch's tip, read from the object store; nothing is checked out."""
-    listing = git_bytes(["ls-tree", "-r", "-z", "--name-only", f"refs/heads/{branch}"], repo)
+def rule_blobs(repo, branch=""):
+    """The committed rule files of a local branch's tip (HEAD without a branch), read from the object store.
+
+    Ignored and untracked files (node_modules/*/CONTRIBUTING.md) are never part of it, so the
+    acknowledged digest and the digest of a branch come from the same set of files."""
+    ref = f"refs/heads/{branch}" if branch else "HEAD"
+    listing = git_bytes(["ls-tree", "-r", "-z", "--name-only", ref], repo)
     names = sorted(
         n.decode("utf-8", "replace") for n in listing.split(b"\0")
         if n and n.decode("utf-8", "replace").rsplit("/", 1)[-1] in ("AGENTS.md", "CONTRIBUTING.md")
     )
-    return [(n, git_bytes(["cat-file", "blob", f"refs/heads/{branch}:{n}"], repo)) for n in names]
+    return [(n, git_bytes(["cat-file", "blob", f"{ref}:{n}"], repo)) for n in names]
+
+
+def rule_files(repo):
+    return [(name, Path(repo) / name) for name, _ in rule_blobs(repo)]
 
 
 def rules_digest(repo, branch=""):
     digest = hashlib.sha256()
-    if branch:
-        items = rule_blobs(repo, branch)
-    else:
-        items = [(name, path.read_bytes()) for name, path in rule_files(repo)]
-    for name, data in items:
+    for name, data in rule_blobs(repo, branch):
         data = data.replace(b"\r\n", b"\n")  # a checkout with autocrlf and the stored blob must agree
         digest.update(name.encode("utf-8") + b"\0" + data + b"\0")
     return digest.hexdigest()

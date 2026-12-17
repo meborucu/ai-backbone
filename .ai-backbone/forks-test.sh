@@ -310,6 +310,12 @@ check "fork-push with a branch scans that branch's range and refuses a token in 
   "[ $rc -ne 0 ] && grep -q 'a GitHub token in src/bad.txt (commit ' <<<\"\$out\" && ! grep -qF '$f47b_key' <<<\"\$out\" && ! git -C '$tmp/behind.git' rev-parse -q --verify refs/heads/pr-bad"
 check "fork-push with a branch pushes it without a checkout and leaves HEAD alone" \
   "just fork-push behind pr-ok && [ \"\$(git -C '$tmp/behind.git' rev-parse pr-ok)\" = \"\$(git -C repos/behind rev-parse pr-ok)\" ] && [ \"\$(git -C repos/behind symbolic-ref --short HEAD)\" = main ]"
+# An ignored rule file (node_modules/*/CONTRIBUTING.md) is no part of either digest: the acknowledgement still holds.
+mkdir -p repos/behind/node_modules/dep
+printf 'ignored dependency rules\n' > repos/behind/node_modules/dep/CONTRIBUTING.md
+printf 'node_modules/\n' >> repos/behind/.git/info/exclude
+check "an ignored CONTRIBUTING.md changes neither digest: fork-push of a branch and of HEAD still pass" \
+  "just fork-push behind pr-ok && just fork-push behind"
 check "fork-push with an unknown branch or a delegate branch sends nothing" \
   "says 'no local branch' just fork-push behind nope && says 'accept the delegate branch' just fork-push behind delegate/x"
 # A rule changed only on the topic branch is not acknowledged: refused, remote and checkout untouched.
