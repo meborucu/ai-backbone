@@ -13,7 +13,7 @@ made one commit again.
 
 ## [Unreleased]
 
-**`just save <project>` in a group shell no longer says "Nothing new to save" while the shell has changes it does not take (n-c1dac2).** A group save takes the project's repository and a fixed list of the shell's own files, so a changed file such as `src/tool.py` at the shell's root was left out, and the save said nothing new, as if all were saved. When nothing new is saved for the project and the shell holds other changes, the save now lists them and names `just save shell "<message>"`, which takes them. What a save commits does not change.
+**`just save <project>` in a group shell no longer says "Nothing new to save" while the shell has changes it does not take (n-c1dac2).** A group save takes the project's repository and a fixed list of the shell's own files, so a changed file such as `src/tool.py` at the shell's root was left out, and the save said nothing new, as if all were saved. When nothing new is saved for the project and the shell holds other changes, the save now lists them and names `just save shell "<message>"`, which takes them; where a project is itself named `shell` (that name then means the project), it says so and names a path save with git instead. What a save commits does not change.
 
 **The self-test's hourly vault hook check no longer fails on a machine that already has those hooks.** It started from the machine's own `.claude/settings.json`, so where the hourly vault hooks were already installed, the install-and-remove round trip could not tell its own hooks from the ones that were there. It now copies the settings, removes those hooks from the copy with `budget.py vault remove`, starts from the copy and compares the result with it.
 

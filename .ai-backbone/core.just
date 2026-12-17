@@ -5520,7 +5520,15 @@ save msg *paths:
         if [ -n "$outside" ]; then
           echo "Nothing new to save for $group_name. The shell has other changes that a project save does not take: $(wc -l <<< "$outside" | tr -d ' ') file(s)"
           head -10 <<< "$outside" | sed 's/^/    /'
-          echo "  Save them with: just save shell \"<message>\""
+          # `shell` names the shell's own files only when no project is called
+          # shell (the routing above gives that project the name): then the
+          # hint would commit the project and leave these files unsaved.
+          if printf '%s\n' "$names" | grep -qxF shell || git -C repos/shell rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+            echo "  A project here is named shell, so 'just save shell' saves that project, not these files."
+            echo "  Save the shell's files by path with git: git commit -m \"<message>\" -- <path>"
+          else
+            echo "  Save them with: just save shell \"<message>\""
+          fi
           return 0
         fi
       fi

@@ -157,6 +157,17 @@ check "a project save with nothing new for it names the shell's other changes, n
   "says 'src/tool.py' just save alpha 'feat: nothing for alpha' && says 'just save shell' just save alpha 'feat: nothing for alpha'"
 check "and that save left the file unsaved, for just save shell to take" \
   "[ -n \"\$(git status --porcelain -- src/tool.py)\" ] && just save shell 'chore: tool change' && [ -z \"\$(git status --porcelain -- src/tool.py)\" ]"
+# A project named shell takes that name (the routing gives it priority), so the
+# hint must not send the person to `just save shell` for the shell's files.
+printf 'three\n' >> src/tool.py
+git init -q -b main repos/shell
+git -C repos/shell commit -q --allow-empty -m 'feat: shell project fixture'
+check "with a project named shell, the hint explains the name conflict and does not recommend just save shell" \
+  "says 'named shell' just save alpha 'feat: nothing for alpha' && ! says 'Save them with: just save shell' just save alpha 'feat: nothing for alpha'"
+check "and just save shell then saves that project, leaving the shell's file unsaved, as the hint says" \
+  "just save shell 'chore: shell project' >/dev/null 2>&1; [ -n \"\$(git status --porcelain -- src/tool.py)\" ]"
+mv repos/shell "$tmp/g68-shell-project"
+just save shell 'chore: tool change 2' >/dev/null 2>&1
 git init -q --bare "$tmp/g48-shell.git"
 git remote add origin "$tmp/g48-shell.git"
 g48_alpha_remote=$(git -C "$tmp/g48-alpha.git" rev-parse main)
