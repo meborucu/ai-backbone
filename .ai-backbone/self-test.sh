@@ -327,6 +327,16 @@ section "the suite itself"
 check "an unset lane runs every section, and the named lanes share the work" \
   "( unset AI_BACKBONE_SUITE_LANE; lane_wants suite && lane_wants delegate && lane_wants budget ) && ( export AI_BACKBONE_SUITE_LANE=rest; lane_wants lint && lane_wants project && lane_wants plain && lane_wants checks && ! lane_wants keystore && ! lane_wants advisory ) && ( export AI_BACKBONE_SUITE_LANE=delegate; lane_wants delegate && ! lane_wants budget && ! lane_wants keystore ) && ( export AI_BACKBONE_SUITE_LANE=budget; lane_wants project && lane_wants budget && ! lane_wants save ) && { ( export AI_BACKBONE_SUITE_LANE=nope; lane_wants suite ); [ \$? -eq 2 ]; }"
 check "no check pipes a command into grep"            "! grep -E '^[^#]*\\| *grep' '$root/.ai-backbone/self-test.sh'"
+# Spec 058: the inventory lists every recipe of core.just and every skill, as many rows as just and the folder count.
+inventory_complete() {
+  local rows want skills
+  "$py" -I "$rootn/.ai-backbone/inventory.py" > "$tmp/inventory.md" || return 1
+  want=$(just -f "$rootn/.ai-backbone/core.just" --dump --dump-format json | "$py" -c 'import json,sys; print(len(json.load(sys.stdin)["recipes"]))') || return 1
+  rows=$(awk '/^## Recipes/ { r = 1; next } /^## Skills/ { r = 0 } r && /^\| `/ { n++ } END { print n + 0 }' "$tmp/inventory.md")
+  skills=$(awk '/^## Skills/ { r = 1; next } r && /^\| `/ { n++ } END { print n + 0 }' "$tmp/inventory.md")
+  [ "$rows" = "$want" ] && [ "$skills" = "$(find "$root/.agents/skills" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')" ]
+}
+check "docs/inventory.md's script lists every recipe of core.just and every skill (spec 058)" "inventory_complete"
 # Spec 056: the rules and skills speak at normal volume, and a skill's
 # description, which rides in every request, stays at most 500 characters and
 # still says when to use the skill. A booster word in a code span, a code fence

@@ -13,6 +13,8 @@ made one commit again.
 
 ## [Unreleased]
 
+**`docs/inventory.md` lists every recipe and skill with what can be measured (spec 058 task 1, part of issue #26).** `python .ai-backbone/inventory.py > docs/inventory.md` writes each recipe of `core.just` and each skill with its size in lines, the self-test sections and test scripts that call it and the CI lane they run in, the date of the last commit that touched it, and its last mention in `docs/routine-log.md`. It gives no verdict; keep / module / project / archive is task 2. The backbone records no per-recipe use, so "last use" is the scheduled agent's only. A suite check keeps the script listing every recipe and skill.
+
 **`just self-test` finds Python on Git Bash when path conversion is off (issues #18, #19).** The suite asked `just -f "$root/Justfile" _py` with a POSIX path; `just` is a native program, so with `MSYS_NO_PATHCONV=1` set (Claude Code sets it) it read `C:\c\Users\...`, `$py` came out empty and every Python check failed. The suite now hands `just` the native form (`cygpath -m`, unchanged elsewhere) for that call and for the resolver checks, and a new check fails when `$py` is empty.
 
 **The self-test's hourly vault hook check no longer fails on a machine that already has those hooks.** It started from the machine's own `.claude/settings.json`, so where the hourly vault hooks were already installed, the install-and-remove round trip could not tell its own hooks from the ones that were there. It now copies the settings, removes those hooks from the copy with `budget.py vault remove`, starts from the copy and compares the result with it.
