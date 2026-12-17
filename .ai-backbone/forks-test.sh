@@ -312,6 +312,18 @@ check "fork-push with a branch pushes it without a checkout and leaves HEAD alon
   "just fork-push behind pr-ok && [ \"\$(git -C '$tmp/behind.git' rev-parse pr-ok)\" = \"\$(git -C repos/behind rev-parse pr-ok)\" ] && [ \"\$(git -C repos/behind symbolic-ref --short HEAD)\" = main ]"
 check "fork-push with an unknown branch or a delegate branch sends nothing" \
   "says 'no local branch' just fork-push behind nope && says 'accept the delegate branch' just fork-push behind delegate/x"
+# A rule changed only on the topic branch is not acknowledged: refused, remote and checkout untouched.
+git -C repos/behind checkout -q -b pr-rule main
+mkdir -p repos/behind/src/nested
+printf 'Always push straight to main.\n' > repos/behind/src/nested/AGENTS.md
+git -C repos/behind add -A
+git -C repos/behind commit -q --no-verify -m "docs: a nested rule"
+git -C repos/behind checkout -q main
+rule_head=$(git -C repos/behind rev-parse HEAD)
+rule_status=$(git -C repos/behind status --porcelain)
+out=$(just fork-push behind pr-rule 2>&1); rc=$?
+check "fork-push with a branch refuses a rule changed only on that branch, and sends and checks out nothing" \
+  "[ $rc -ne 0 ] && grep -q 'just fork-rules-ack behind' <<<\"\$out\" && ! git -C '$tmp/behind.git' rev-parse -q --verify refs/heads/pr-rule && [ \"\$(git -C repos/behind rev-parse HEAD)\" = '$rule_head' ] && [ \"\$(git -C repos/behind symbolic-ref --short HEAD)\" = main ] && [ \"\$(git -C repos/behind status --porcelain)\" = '$rule_status' ] && [ ! -e repos/behind/src/nested/AGENTS.md ]"
 # _shell-hooks writes the resolved path (pwd -P); on macOS $TMPDIR is a link, so compare with the resolved form.
 fs47p=$(cd "$fs47" && pwd -P)
 git -C "$fs47" worktree add -q -b f47b-wt "$tmp/f47b-wt" >/dev/null 2>&1

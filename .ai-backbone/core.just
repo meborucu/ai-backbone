@@ -5418,7 +5418,7 @@ fork-push name branch="":
     set -euo pipefail
     if [ -n "${AI_BACKBONE_FORK_WORKER:-}" ]; then echo "Not sent: a worker can never push."; exit 1; fi
     dir="repos/$1"
-    "$(just _py)" .ai-backbone/forks.py rules-check "$1"
+    "$(just _py)" .ai-backbone/forks.py rules-check "$1" ${2:+"$2"}
     just _shell-hooks "$dir"
     if [ -n "${2:-}" ]; then
       # A named branch goes out without a checkout: the scan reads that branch's range.

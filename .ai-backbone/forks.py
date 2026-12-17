@@ -190,17 +190,45 @@ def rule_files(repo):
     return sorted(found, key=lambda item: item[0])
 
 
-def rules_digest(repo):
+def git_bytes(args, repo):
+    try:
+        result = subprocess.run(
+            ["git"] + args, cwd=str(repo), stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ForkError(f"git could not finish: {exc}") from exc
+    if result.returncode:
+        raise ForkError(f"git {args[0]} failed: {result.stderr.decode('utf-8', 'replace').strip()}")
+    return result.stdout
+
+
+def rule_blobs(repo, branch):
+    """The rule files of a local branch's tip, read from the object store; nothing is checked out."""
+    listing = git_bytes(["ls-tree", "-r", "-z", "--name-only", f"refs/heads/{branch}"], repo)
+    names = sorted(
+        n.decode("utf-8", "replace") for n in listing.split(b"\0")
+        if n and n.decode("utf-8", "replace").rsplit("/", 1)[-1] in ("AGENTS.md", "CONTRIBUTING.md")
+    )
+    return [(n, git_bytes(["cat-file", "blob", f"refs/heads/{branch}:{n}"], repo)) for n in names]
+
+
+def rules_digest(repo, branch=""):
     digest = hashlib.sha256()
-    for name, path in rule_files(repo):
-        digest.update(name.encode("utf-8") + b"\0" + path.read_bytes() + b"\0")
+    if branch:
+        items = rule_blobs(repo, branch)
+    else:
+        items = [(name, path.read_bytes()) for name, path in rule_files(repo)]
+    for name, data in items:
+        data = data.replace(b"\r\n", b"\n")  # a checkout with autocrlf and the stored blob must agree
+        digest.update(name.encode("utf-8") + b"\0" + data + b"\0")
     return digest.hexdigest()
 
 
-def rules_check(name):
+def rules_check(name, branch=""):
     repo = repo_for(name)
     state = state_for(name)
-    current = rules_digest(repo)
+    current = rules_digest(repo, branch)
     if not state.get("rules_ack") or state.get("rules_ack") != current:
         raise ForkError(
             f"upstream rules for {name} are new or changed; delegation, pushing and posting stop until "
@@ -750,8 +778,8 @@ def main(argv):
         sync_fork(args[0])
     elif command == "refresh" and len(args) <= 1:
         refresh(args)
-    elif command == "rules-check" and len(args) == 1:
-        rules_check(args[0])
+    elif command == "rules-check" and len(args) in (1, 2):
+        rules_check(*args)
     elif command == "rules-ack" and len(args) == 1:
         rules_ack(args[0])
     elif command == "rules-task" and len(args) == 1:
