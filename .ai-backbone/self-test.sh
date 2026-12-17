@@ -407,6 +407,9 @@ wsl_let_through() {
   done
 }
 mkdir -p "$tmp/wslhome" "$tmp/wslfleet"
+# Stand-ins so this check never reaches a real Task Scheduler: on a Windows machine schtasks
+# is on PATH, and fleet-install would otherwise create (and uninstall delete) real tasks.
+for f in schtasks iconv; do printf '#!/bin/sh\necho "%s $*" >> "%s/wsl-stub.log"; exit 1\n' "$f" "$tmp" > "$wslbin/$f"; chmod +x "$wslbin/$f"; done
 check "on Windows fleet-install and fleet-uninstall are not stopped by the WSL2 guard" "wsl_let_through"
 mkdir -p "$tmp/linbin"; printf '#!/bin/sh
 echo Linux
