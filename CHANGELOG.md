@@ -13,6 +13,8 @@ made one commit again.
 
 ## [Unreleased]
 
+**`just group-add` no longer refuses a fresh repo that already sits in `repos/` (backlog n-ecf0a4).** The clash check counted the project's own folder as a second project named the same and said "already in this group" when no `[repos.<name>]` table existed yet. A project already at its place in the group is now not a clash, and the apply step leaves it where it is instead of cloning or moving it. `just self-test-lane shell` has a check for it.
+
 **Windows install steps are in the docs, and the rules file says what works there today.** `CONTRIBUTING.md`, `README.md` and `docs/01-getting-started.md` now name the Git Bash prerequisites for the daily commands and list the recipes that still need WSL2, and the `Systems:` line of `AGENTS.md` no longer says Windows is not supported at all. The README's clone address points to the repository's current name, `yerly-tech`.
 
 **The upstream cache and the advisory cache no longer stop on Windows when another process holds a cache file open.** `upstream.py` renamed those cache files with a bare `os.replace` / `rename`, which fails with WinError 5 while an editor or scanner has the file open. `just tools-update` never calls these renames; they run in the upstream and advisory lookups. On Windows the renames now retry up to six times (about three seconds in all) before giving up, and a permission error that stays is still raised; Linux and macOS make the same single call as before. `.ai-backbone/upstream-rename-test.py` holds a file open and renames over it, simulates a refused directory rename and expects the old advisory database to come back, and expects a non-Windows permission error to propagate without sleeping.

@@ -740,7 +740,8 @@ def add_plan(root, project, group_argument=""):
     remote, branches = ("", []) if never_push else remote_branches(project)
     moves = shell_moves(root, project, name)
     clashes = []
-    if name in configured or (root / "repos" / name).exists():
+    in_place = project == root / "repos" / name
+    if name in configured or ((root / "repos" / name).exists() and not in_place):
         clashes.append(f"project: '{name}' is already in this group")
     for _, destination in moves:
         if destination.exists():
@@ -1469,7 +1470,9 @@ def apply_add(plan, fresh):
     run_project_tests(project)
     verify_sources(inventory)
     write_inventory(plan, inventory)
-    if plan["remote"]:
+    if project == destination:
+        source_project = project
+    elif plan["remote"]:
         result = subprocess.run(
             ["git", "clone", "--", plan["remote"], str(destination)],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

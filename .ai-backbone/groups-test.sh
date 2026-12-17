@@ -487,6 +487,13 @@ mkdir "$tmp/alpha"
 git init -q -b main "$tmp/alpha"
 check "group-add dry run refuses a second project with the same name" \
   "says \"project: 'alpha' is already in this group\" just group-add '$tmp/alpha'"
+# n-ecf0a4: a fresh repo already under repos/ with no [repos.<name>] table is not a clash with itself.
+git init -q -b main repos/inplace
+git -C repos/inplace commit -q --allow-empty -m 'feat: fixture' --no-verify
+inplace_out=$(just group-add "$PWD/repos/inplace" 2>&1 || true)
+check "group-add dry run does not count a project's own folder under repos/ as a clash" \
+  "! grep -qF 'is already in this group' <<<\"\$inplace_out\" && grep -qF 'Dry run only: nothing changed' <<<\"\$inplace_out\""
+rm -rf repos/inplace
 
 # Task 5: all refusals precede the clone; the old remote-backed folder stays put.
 group_add_test_recipe() {
