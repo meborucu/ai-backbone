@@ -13,7 +13,7 @@ made one commit again.
 
 ## [Unreleased]
 
-**The session-start publish line says `just publish shell` in a group shell (n-842b0b).** When publish-on-save is off and `main` is ten or more commits ahead, the hint ended in `just publish`, which in a group shell sends one project and leaves the shell ahead. In a `layout = "group"` project it now ends in `just publish shell`; every other project keeps `just publish`. `just self-test` lane `session` checks both.
+**The session-start publish line says `just publish shell` in a group shell (n-842b0b).** When publish-on-save is off and `main` is ten or more commits ahead, the hint ended in `just publish`, which in a group shell sends one project and leaves the shell ahead. In a `layout = "group"` project on `main` it now ends in `just publish shell`; on another branch it says to switch to `main` first, and where a project is named `shell` it says the name is taken (`just publish shell` sends the checked-out branch, and that project wins the name). Every other project keeps `just publish`. `just self-test` lane `session` checks both.
 
 **The self-test's hourly vault hook check no longer fails on a machine that already has those hooks.** It started from the machine's own `.claude/settings.json`, so where the hourly vault hooks were already installed, the install-and-remove round trip could not tell its own hooks from the ones that were there. It now copies the settings, removes those hooks from the copy with `budget.py vault remove`, starts from the copy and compares the result with it.
 
