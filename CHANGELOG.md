@@ -13,6 +13,8 @@ made one commit again.
 
 ## [Unreleased]
 
+**Two self-test checks for an opencode service that was already running wait for the real condition.** The delegate check and the review check started the stand-in service in the background and paused a fixed 0.3 s; on a slow runner the process was still the `perl` that starts it, so the service count taken next did not see it. Both now wait, up to 30 s, until the process shows `<opencode> serve --service` as its command line, as #80 did for two other timing-dependent checks. What the checks prove is unchanged.
+
 **`just self-test` finds Python on Git Bash when path conversion is off (issues #18, #19).** The suite asked `just -f "$root/Justfile" _py` with a POSIX path; `just` is a native program, so with `MSYS_NO_PATHCONV=1` set (Claude Code sets it) it read `C:\c\Users\...`, `$py` came out empty and every Python check failed. The suite now hands `just` the native form (`cygpath -m`, unchanged elsewhere) for that call and for the resolver checks, and a new check fails when `$py` is empty.
 
 **The self-test's hourly vault hook check no longer fails on a machine that already has those hooks.** It started from the machine's own `.claude/settings.json`, so where the hourly vault hooks were already installed, the install-and-remove round trip could not tell its own hooks from the ones that were there. It now copies the settings, removes those hooks from the copy with `budget.py vault remove`, starts from the copy and compares the result with it.
