@@ -13,6 +13,8 @@ made one commit again.
 
 ## [Unreleased]
 
+**A fork's rules check reads the rule files from its default branch, not the branch checked out (backlog n-5ede04).** `forks.py` hashed the `AGENTS.md` and `CONTRIBUTING.md` of the checkout it ran in, so a lane that resumed an older PR branch was refused with "upstream rules changed" even after `just fork-rules-ack`. It now reads them with `git ls-tree` and `git show` from the default branch; only a fork without that local branch falls back to the folder. The forks lane checks a checked-out PR branch with other rule text.
+
 **`just self-test` finds Python on Git Bash when path conversion is off (issues #18, #19).** The suite asked `just -f "$root/Justfile" _py` with a POSIX path; `just` is a native program, so with `MSYS_NO_PATHCONV=1` set (Claude Code sets it) it read `C:\c\Users\...`, `$py` came out empty and every Python check failed. The suite now hands `just` the native form (`cygpath -m`, unchanged elsewhere) for that call and for the resolver checks, and a new check fails when `$py` is empty.
 
 **The self-test's hourly vault hook check no longer fails on a machine that already has those hooks.** It started from the machine's own `.claude/settings.json`, so where the hourly vault hooks were already installed, the install-and-remove round trip could not tell its own hooks from the ones that were there. It now copies the settings, removes those hooks from the copy with `budget.py vault remove`, starts from the copy and compares the result with it.

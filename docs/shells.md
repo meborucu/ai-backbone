@@ -171,7 +171,7 @@ before.
 Before the first job, read the fork's root and nested `AGENTS.md` and
 `CONTRIBUTING.md` files, then run `just fork-rules-ack <name>`. Delegation and
 pushing stop when their combined digest is new or changed, until the new text is
-acknowledged. In a forks shell, name the fork explicitly:
+acknowledged. The files are read from the fork's default branch, whatever branch is checked out. In a forks shell, name the fork explicitly:
 
 ```bash
 just delegate <name> "the task"

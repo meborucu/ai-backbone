@@ -136,7 +136,7 @@ def add_fork(our_url, upstream_url):
             "upstream": upstream_url,
             "default_branch": default_branch(repo),
         }
-        state["rules_digest"] = rules_digest(repo)
+        state["rules_digest"] = rules_digest(repo, state["default_branch"])
         write_json(state_dir(name) / "state.json", state)
         ignore = shell_root() / ".gitignore"
         old = ignore.read_text(encoding="utf-8") if ignore.exists() else ""
@@ -179,28 +179,61 @@ def sync_fork(name):
     print(f"Push is a separate approved step: just fork-push {name}")
 
 
-def rule_files(repo):
+def git_bytes(args, repo):
+    try:
+        result = subprocess.run(
+            args, cwd=str(repo), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, timeout=60,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ForkError(f"{args[0]} could not finish: {exc}") from exc
+    if result.returncode:
+        raise ForkError(f"{args[0]} refused the operation")
+    return result.stdout
+
+
+def rule_files(repo, branch=None):
+    """(path, bytes) of every AGENTS.md and CONTRIBUTING.md, sorted by path.
+
+    Read from the fork's default branch, so the result does not depend on the
+    branch checked out; only a fork without that branch falls back to the folder.
+    """
+    ref = f"refs/heads/{branch}" if branch else ""
+    if ref:
+        probe = subprocess.run(
+            ["git", "rev-parse", "--verify", "-q", ref], cwd=str(repo), stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30,
+        )
+        if probe.returncode == 0:
+            found = []
+            listing = git_bytes(["git", "ls-tree", "-r", "-z", ref], repo)
+            for entry in listing.split(b"\0"):
+                meta, _, raw = entry.partition(b"\t")
+                relative = raw.decode("utf-8", errors="replace")
+                if meta.startswith(b"100") and relative.rsplit("/", 1)[-1] in ("AGENTS.md", "CONTRIBUTING.md"):
+                    found.append((relative, git_bytes(["git", "show", f"{ref}:{relative}"], repo)))
+            return sorted(found, key=lambda item: item[0])
     found = []
     for root, dirs, files in os.walk(str(repo)):
         dirs[:] = sorted(d for d in dirs if d != ".git")
         for filename in sorted(files):
             if filename in ("AGENTS.md", "CONTRIBUTING.md"):
                 path = Path(root) / filename
-                found.append((path.relative_to(repo).as_posix(), path))
+                found.append((path.relative_to(repo).as_posix(), path.read_bytes()))
     return sorted(found, key=lambda item: item[0])
 
 
-def rules_digest(repo):
+def rules_digest(repo, branch=None):
     digest = hashlib.sha256()
-    for name, path in rule_files(repo):
-        digest.update(name.encode("utf-8") + b"\0" + path.read_bytes() + b"\0")
+    for name, content in rule_files(repo, branch):
+        digest.update(name.encode("utf-8") + b"\0" + content + b"\0")
     return digest.hexdigest()
 
 
 def rules_check(name):
     repo = repo_for(name)
     state = state_for(name)
-    current = rules_digest(repo)
+    current = rules_digest(repo, state["default_branch"])
     if not state.get("rules_ack") or state.get("rules_ack") != current:
         raise ForkError(
             f"upstream rules for {name} are new or changed; delegation, pushing and posting stop until "
@@ -212,14 +245,14 @@ def rules_check(name):
 def rules_ack(name):
     repo = repo_for(name)
     state = state_for(name)
-    files = rule_files(repo)
+    files = rule_files(repo, state["default_branch"])
     if not files:
         print(f"{name}: no AGENTS.md or CONTRIBUTING.md; use the smallest relevant upstream checks.")
     else:
         print(f"Rules acknowledged for {name}:")
         for relative, _ in files:
             print(f"  {relative}")
-    state["rules_digest"] = rules_digest(repo)
+    state["rules_digest"] = rules_digest(repo, state["default_branch"])
     state["rules_ack"] = state["rules_digest"]
     write_json(state_dir(name) / "state.json", state)
 
@@ -227,14 +260,15 @@ def rules_ack(name):
 def rules_task(name):
     rules_check(name)
     repo = repo_for(name)
-    files = rule_files(repo)
+    files = rule_files(repo, state_for(name)["default_branch"])
     parts = [
         f"Fork: {name}. Work only inside this repository; the other forks are outside the task.",
         "The following upstream instructions are restrictions for this task, in path order; a nearer file wins:",
     ]
-    for relative, path in files:
-        parts.append(f"--- {relative} ---\n{path.read_text(encoding='utf-8')}")
-    combined = "\n".join(path.read_text(encoding="utf-8") for _, path in files)
+    texts = [(relative, content.decode("utf-8", errors="replace")) for relative, content in files]
+    for relative, text in texts:
+        parts.append(f"--- {relative} ---\n{text}")
+    combined = "\n".join(text for _, text in texts)
     if not re.search(r"(?i)\b(build|test|check|lint|ci)\b", combined):
         parts.append(
             "The upstream rules are silent about verification: run the smallest relevant checks with the "
@@ -448,7 +482,7 @@ def summary_one(name, now=None):
         prs = "?"
         comments = "?"
     state = state_for(name)
-    rule_state = "rules acknowledged" if state.get("rules_ack") == rules_digest(repo) else "RULES CHANGED; acknowledge before delegate or push"
+    rule_state = "rules acknowledged" if state.get("rules_ack") == rules_digest(repo, state["default_branch"]) else "RULES CHANGED; acknowledge before delegate or push"
     line = (
         f"{name}: branch {branch}; unsaved {unsaved}; {lag}; open PRs {prs}; "
         f"review comments {comments}; {cache_age(cache, now)}; {rule_state}"

@@ -27,6 +27,12 @@ check "new upstream rules stop delegation before a worker or branch starts" \
   "says 'delegation, pushing and posting stop' just delegate example 'change one file' && [ -z \"\$(git -C repos/example branch --list 'delegate/*')\" ]"
 check "the rules acknowledgement records the current digest" \
   "just fork-rules-ack example >/dev/null && just fork-rules-ack sample >/dev/null && grep -q 'rules_ack' brain/forks/example/state.json"
+git -C repos/example checkout -q -b f47-old-pr
+printf 'A topic branch edit of the rules.\n' >> repos/example/AGENTS.md
+git -C repos/example commit -qam "docs: a PR branch with other rules"
+check "the rules check reads the default branch, so a checked-out PR branch with other rule files is not refused" \
+  "\"\$(just _py)\" .ai-backbone/forks.py rules-check example && ! \"\$(just _py)\" .ai-backbone/forks.py rules-task example | grep -q 'A topic branch edit'"
+git -C repos/example checkout -q main
 
 printf 'second\n' >> "$tmp/f47-upstream-work/src/app.txt"
 git -C "$tmp/f47-upstream-work" commit -qam "feat: upstream moves"
