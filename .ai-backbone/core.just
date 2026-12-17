@@ -5418,7 +5418,6 @@ fork-push name branch="":
     set -euo pipefail
     if [ -n "${AI_BACKBONE_FORK_WORKER:-}" ]; then echo "Not sent: a worker can never push."; exit 1; fi
     dir="repos/$1"
-    "$(just _py)" .ai-backbone/forks.py rules-check "$1" ${2:+"$2"}
     just _shell-hooks "$dir"
     if [ -n "${2:-}" ]; then
       # A named branch goes out without a checkout: the scan reads that branch's range.
@@ -5426,11 +5425,13 @@ fork-push name branch="":
         delegate/*) echo "Not sent: accept the delegate branch before pushing it."; exit 1 ;;
       esac
       git -C "$dir" show-ref -q --verify "refs/heads/$2" || { echo "Not sent: $dir has no local branch $2."; exit 1; }
+      "$(just _py)" .ai-backbone/forks.py rules-check "$1" "$2"
       just _publish-scan "$dir" range "$2"
       git -C "$dir" push -q -u origin "refs/heads/$2" --follow-tags
       echo "  fork $1 ($2) -> origin"
       exit 0
     fi
+    "$(just _py)" .ai-backbone/forks.py rules-check "$1"
     just _publish-scan "$dir" range
     branch=$(git -C "$dir" symbolic-ref -q --short HEAD 2>/dev/null || true)
     case "$branch" in
