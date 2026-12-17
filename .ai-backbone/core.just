@@ -298,7 +298,7 @@ ci-init lang="":
         echo "  warn    image.yml waits for a workflow named checks, and there is none yet -> just ci-init"
       fi
       echo
-      just --working-directory "$PWD" ci-check || true
+      just --working-directory "$(pwd -W 2>/dev/null || pwd)" ci-check || true
       echo
       echo "The server pulls the image, tagged by commit; GitHub never holds a key to it:"
       echo "  docker pull ghcr.io/<owner>/<repo>:<commit>"
@@ -412,7 +412,7 @@ ci-init lang="":
       fi
     fi
     echo
-    just --working-directory "$PWD" ci-check || true
+    just --working-directory "$(pwd -W 2>/dev/null || pwd)" ci-check || true
     echo
     # What a run costs, said once, here, because nothing on GitHub says it until
     # the month's minutes are gone: a project on this backbone used 2,000 of them
@@ -636,7 +636,7 @@ doctor:
     # core.just has no delegate recipe. A bare `just` would search this folder,
     # whose justfile is the one that does not have the recipe, so the call names
     # the file that is running.
-    just --justfile "{{justfile()}}" --working-directory "$PWD" _delegate-fallback 2>/dev/null | while IFS= read -r line; do
+    just --justfile "{{justfile()}}" --working-directory "$(pwd -W 2>/dev/null || pwd)" _delegate-fallback 2>/dev/null | while IFS= read -r line; do
       [ -n "$line" ] || continue
       echo "  warn  $line"
     done
@@ -1490,7 +1490,7 @@ session-start:
     # would search there and never reach the body. The file that is running has
     # the recipes, so the call names it.
     # Where it was typed, for a group or forks shell's repository (spec 048).
-    out=$(env AI_BACKBONE_SESSION_FROM="{{invocation_directory()}}" just --justfile "{{justfile()}}" --working-directory "$PWD" _session-start-body 2>&1 || true)
+    out=$(env AI_BACKBONE_SESSION_FROM="{{invocation_directory()}}" just --justfile "{{justfile()}}" --working-directory "$(pwd -W 2>/dev/null || pwd)" _session-start-body 2>&1 || true)
     if [ "${#out}" -gt 9500 ]; then
       printf '%s\n' "${out:0:9500}"
       echo; echo "(cut at 9,500 characters: an agent is shown at most 10,000 of this; what is missing is in the files named above)"
@@ -1502,7 +1502,7 @@ _session-start-body:
     #!/usr/bin/env bash
     set -uo pipefail
     code=$(just _code-dir)
-    layout=$(just --justfile "{{justfile()}}" --working-directory "$PWD" _layout)
+    layout=$(just --justfile "{{justfile()}}" --working-directory "$(pwd -W 2>/dev/null || pwd)" _layout)
     if [ "$layout" = group ]; then just _group-init; fi
     # First, because it is what an agent must know before it starts anything:
     # about how much of the week is used, and how many subagents it may start
@@ -1541,7 +1541,7 @@ _session-start-body:
     # the copy that has it, about the folder we are in. Nothing is written there.
     # A bare `just` would read the checkout's own justfile, which is the one
     # without the recipe.
-    just --justfile "{{justfile()}}" --working-directory "$PWD" _delegate-fallback 2>/dev/null || true
+    just --justfile "{{justfile()}}" --working-directory "$(pwd -W 2>/dev/null || pwd)" _delegate-fallback 2>/dev/null || true
     # In the backbone, local main and cloud follow GitHub (spec 017). A
     # fast-forward moves them. Ahead or still behind is said. Offline: quiet.
     if [ -n "$(just _is-backbone)" ] && [ -z "${AI_BACKBONE_OFFLINE:-}" ] \
@@ -1666,7 +1666,7 @@ _session-start-body:
       ' docs/specs/*.md
     fi
     # Spec 042: a weekly review that is due is one line under the specs.
-    if [ "$layout" = single ]; then just --justfile "{{justfile()}}" --working-directory "$PWD" _review-due 2>/dev/null || true; fi
+    if [ "$layout" = single ]; then just --justfile "{{justfile()}}" --working-directory "$(pwd -W 2>/dev/null || pwd)" _review-due 2>/dev/null || true; fi
     # n-fabf4b: a committed map many commits behind HEAD is refreshed here.
     # Fewer than 40 stays a date. The recipe prints nothing when it does not act.
     mapline=$(just _map-if-stale 2>/dev/null || true)
@@ -1698,7 +1698,7 @@ _session-start-body:
       echo "$mapline"
     elif [ -f "$code/graphify-out/GRAPH_REPORT.md" ]; then
       echo "Code map: $(date -r "$code/graphify-out/GRAPH_REPORT.md" '+%Y-%m-%d %H:%M')"
-    elif [ -n "$(just --justfile "{{justfile()}}" --working-directory "$PWD/$code" _has-code 2>/dev/null)" ]; then
+    elif [ -n "$(just --justfile "{{justfile()}}" --working-directory "$(pwd -W 2>/dev/null || pwd)/$code" _has-code 2>/dev/null)" ]; then
       echo "Code map: none -> just update-map"
     else
       echo "Code map: nothing to map yet"
@@ -2074,7 +2074,7 @@ delegate task="" fork-task="": (_requires-wsl "delegate")
     #!/usr/bin/env bash
     set -euo pipefail
     task="${1:-}"
-    layout=$(just --justfile "{{justfile()}}" --working-directory "$PWD" _layout)
+    layout=$(just --justfile "{{justfile()}}" --working-directory "$(pwd -W 2>/dev/null || pwd)" _layout)
     if [ "$layout" = forks ]; then
       fork_name="$task"; task="${2:-}"
       if [ -z "$fork_name" ] || [ -z "$task" ]; then echo "refuses: in a forks shell, say just delegate <fork-name> \"<task>\""; exit 1; fi
@@ -2207,7 +2207,7 @@ delegate task="" fork-task="": (_requires-wsl "delegate")
       on|off) ;;
       *) echo "refuses: DELEGATE_SANDBOX must be on or off"; exit 1 ;;
     esac
-    sandbox_just() { just --justfile "{{justfile()}}" --working-directory "$PWD" _sandbox "$@"; }
+    sandbox_just() { just --justfile "{{justfile()}}" --working-directory "$(pwd -W 2>/dev/null || pwd)" _sandbox "$@"; }
     sandbox_tool=""
     sandbox_profile=""
     sandbox_tmp=""
@@ -2228,7 +2228,7 @@ delegate task="" fork-task="": (_requires-wsl "delegate")
     # the default while it runs. Say the job is running before those checks,
     # or that refusal never fires (no worktree, spec 034).
     top=$(git rev-parse --show-toplevel)
-    dir=$(just --justfile "{{justfile()}}" --working-directory "$PWD" _delegate-dir "$top")
+    dir=$(just --justfile "{{justfile()}}" --working-directory "$(pwd -W 2>/dev/null || pwd)" _delegate-dir "$top")
     lock="$dir/running"
     if [ -f "$lock/pid" ]; then
       pid=$(cat "$lock/pid" 2>/dev/null || true)
@@ -2344,7 +2344,7 @@ delegate task="" fork-task="": (_requires-wsl "delegate")
       done
     fi
     top=$(git rev-parse --show-toplevel)
-    dir=$(just --justfile "{{justfile()}}" --working-directory "$PWD" _delegate-dir "$top")
+    dir=$(just --justfile "{{justfile()}}" --working-directory "$(pwd -W 2>/dev/null || pwd)" _delegate-dir "$top")
     lock="$dir/running"
     registry="$HOME/.cache/ai-backbone/delegate"
     disk_floor=${DELEGATE_DISK_FLOOR_GB:-60}
@@ -2380,7 +2380,7 @@ delegate task="" fork-task="": (_requires-wsl "delegate")
     # one that finds another cargo holds a slot from start to end instead.
     slot_bin=""
     slot_whole=0
-    build_slot() { DELEGATE_BUILD_CAP="$build_cap" just --justfile "{{justfile()}}" --working-directory "$PWD" _build-slot "$@"; }
+    build_slot() { DELEGATE_BUILD_CAP="$build_cap" just --justfile "{{justfile()}}" --working-directory "$(pwd -W 2>/dev/null || pwd)" _build-slot "$@"; }
     if [ "$rust_job" -eq 1 ]; then
       slot_bin=$(build_slot)
       if [ "$worker" != claude ]; then
@@ -2526,7 +2526,7 @@ delegate task="" fork-task="": (_requires-wsl "delegate")
       [ -n "${sccache_shared:-}" ] || return 0
       local port=$sccache_shared
       sccache_shared=""
-      just --justfile "{{justfile()}}" --working-directory "$PWD" _sccache-stable "$port" >/dev/null 2>&1 || true
+      just --justfile "{{justfile()}}" --working-directory "$(pwd -W 2>/dev/null || pwd)" _sccache-stable "$port" >/dev/null 2>&1 || true
     }
     stop_delegate_sccache() {
       [ -n "${sccache_port:-}" ] || return 0
@@ -3541,7 +3541,7 @@ delegate task="" fork-task="": (_requires-wsl "delegate")
     # reach means no wrapper for this job: slower, never broken.
     if [ "$sandbox" = on ] && command -v sccache >/dev/null 2>&1 && [ "$(basename "${RUSTC_WRAPPER:-}")" = sccache ]; then
       sccache_machine=${SCCACHE_SERVER_PORT:-4226}
-      if just --justfile "{{justfile()}}" --working-directory "$PWD" _sccache-stable "$sccache_machine" \
+      if just --justfile "{{justfile()}}" --working-directory "$(pwd -W 2>/dev/null || pwd)" _sccache-stable "$sccache_machine" \
         && "${sandbox_run[@]}" perl -MIO::Socket::INET -e 'IO::Socket::INET->new(PeerAddr => "127.0.0.1", PeerPort => shift, Proto => "tcp", Timeout => 3) or exit 1' "$sccache_machine" >/dev/null 2>&1; then
         sccache_shared=$sccache_machine
         sccache_port=""
@@ -4406,7 +4406,7 @@ _walk-lock *cmd:
     lock=${AI_BACKBONE_WALK_LOCK:-${tmpd%/}/ai-backbone-walk.lock}
     repo=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
     repo=$(cd "$repo" && pwd -P)
-    listeners() { just --justfile "{{justfile()}}" --working-directory "$PWD" _listeners "$@"; }
+    listeners() { just --justfile "{{justfile()}}" --working-directory "$(pwd -W 2>/dev/null || pwd)" _listeners "$@"; }
     me=$$
     said=""
     while ! mkdir "$lock" 2>/dev/null; do
@@ -4520,7 +4520,7 @@ delegate-status:
       fi
     fi
     top=$(git rev-parse --show-toplevel)
-    dir=$(just --justfile "{{justfile()}}" --working-directory "$PWD" _delegate-dir "$top")
+    dir=$(just --justfile "{{justfile()}}" --working-directory "$(pwd -W 2>/dev/null || pwd)" _delegate-dir "$top")
     lock="$dir/running"
     if [ -f "$lock/pid" ]; then
       pid=$(cat "$lock/pid" 2>/dev/null || true)
@@ -4620,7 +4620,7 @@ delegate-accept branch="": (_requires-wsl "delegate-accept")
     # job. A running job's hook is never removed or skipped, and nothing else
     # changes until that is known.
     top=$(git rev-parse --show-toplevel)
-    lock="$(just --justfile "{{justfile()}}" --working-directory "$PWD" _delegate-dir "$top")/running"
+    lock="$(just --justfile "{{justfile()}}" --working-directory "$(pwd -W 2>/dev/null || pwd)" _delegate-dir "$top")/running"
     if [ -f "$lock/pid" ]; then
       pid=$(cat "$lock/pid" 2>/dev/null || true)
       if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
@@ -4643,7 +4643,7 @@ delegate-accept branch="": (_requires-wsl "delegate-accept")
       hp=$(git -C "$repo" config --worktree --get core.hooksPath 2>/dev/null || true)
       case "$hp" in
         "$HOME/.cache/ai-backbone/delegate/"*.hooks|*ai-backbone/delegate/*.hooks|*ai-backbone\\delegate\\*.hooks)
-          lockdir="$(just --justfile "{{justfile()}}" --working-directory "$PWD" _delegate-dir "$(git -C "$repo" rev-parse --show-toplevel)")/running"
+          lockdir="$(just --justfile "{{justfile()}}" --working-directory "$(pwd -W 2>/dev/null || pwd)" _delegate-dir "$(git -C "$repo" rev-parse --show-toplevel)")/running"
           pid=$(cat "$lockdir/pid" 2>/dev/null || true)
           if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
             git -C "$repo" config --worktree --unset core.hooksPath || true
@@ -4959,7 +4959,7 @@ delegate-accept branch="": (_requires-wsl "delegate-accept")
     echo "accepted $branch onto $onto"
     # The code map of the checkout that now holds the work, in the background.
     if [ -n "$onto_wt" ]; then
-      just --justfile "{{justfile()}}" --working-directory "$PWD" _map-after "$onto_wt" "$accept_from" "refs/heads/$onto" || true
+      just --justfile "{{justfile()}}" --working-directory "$(pwd -W 2>/dev/null || pwd)" _map-after "$onto_wt" "$accept_from" "refs/heads/$onto" || true
     fi
     # The project's vault, after the accept has succeeded. One line. A copy
     # that cannot be written does not fail the accept (n-a931f8).

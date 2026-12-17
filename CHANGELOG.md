@@ -13,6 +13,8 @@ made one commit again.
 
 ## [Unreleased]
 
+**`just session-start` and the recipes that call `just` again work when `MSYS_NO_PATHCONV=1` is set (Windows, Git Bash).** Claude Code sets that variable, so the `--working-directory "$PWD"` these recipes passed to the native `just` stayed `/c/Users/...`, and `just` died with `could not run \`cygpath\` executable: ... (os error 267)`. They now pass `pwd -W` (a `C:/...` path; plain `pwd` where that is not available). Two checks in the session section of `self-test.sh` cover it.
+
 **The opencode pin moves from 2.3.2 to 2.5.1, the version Homebrew ships (issue #31).** `just upstream` no longer reports the delegate worker's opencode as behind.
 
 **`just self-test` finds Python on Git Bash when path conversion is off (issues #18, #19).** The suite asked `just -f "$root/Justfile" _py` with a POSIX path; `just` is a native program, so with `MSYS_NO_PATHCONV=1` set (Claude Code sets it) it read `C:\c\Users\...`, `$py` came out empty and every Python check failed. The suite now hands `just` the native form (`cygpath -m`, unchanged elsewhere) for that call and for the resolver checks, and a new check fails when `$py` is empty.
