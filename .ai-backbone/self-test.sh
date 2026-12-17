@@ -393,6 +393,17 @@ wsl_refused() {
   [ -z "$(ls -A "$tmp/wslwork")" ]
 }
 check "on Windows a recipe outside the daily set says it needs WSL2, exits 2 and changes nothing" "wsl_refused"
+# fleet-install and fleet-uninstall run on Git Bash through Task Scheduler (issue #28):
+# the guard lets them through. They may stop later (no schtasks here); only the guard is checked.
+wsl_let_through() {
+  local r out
+  for r in fleet-install fleet-uninstall; do
+    out=$(cd "$tmp/wslwork" && HOME="$tmp/wslhome" FLEET_HOME="$tmp/wslfleet" PATH="$wslbin:$PATH" just -f "$root/Justfile" -d "$tmp/wslwork" "$r" 2>&1)
+    ! grep -q "needs WSL2" <<<"$out" || { echo "$r: $out"; return 1; }
+  done
+}
+mkdir -p "$tmp/wslhome" "$tmp/wslfleet"
+check "on Windows fleet-install and fleet-uninstall are not stopped by the WSL2 guard" "wsl_let_through"
 mkdir -p "$tmp/linbin"; printf '#!/bin/sh
 echo Linux
 ' > "$tmp/linbin/uname"; chmod +x "$tmp/linbin/uname"
