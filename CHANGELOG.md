@@ -15,6 +15,8 @@ made one commit again.
 
 **The opencode pin moves from 2.3.2 to 2.5.1, the version Homebrew ships (issue #31).** `just upstream` no longer reports the delegate worker's opencode as behind.
 
+**`just self-test` finds Python on Git Bash when path conversion is off (issues #18, #19).** The suite asked `just -f "$root/Justfile" _py` with a POSIX path; `just` is a native program, so with `MSYS_NO_PATHCONV=1` set (Claude Code sets it) it read `C:\c\Users\...`, `$py` came out empty and every Python check failed. The suite now hands `just` the native form (`cygpath -m`, unchanged elsewhere) for that call and for the resolver checks, and a new check fails when `$py` is empty.
+
 **The self-test's hourly vault hook check no longer fails on a machine that already has those hooks.** It started from the machine's own `.claude/settings.json`, so where the hourly vault hooks were already installed, the install-and-remove round trip could not tell its own hooks from the ones that were there. It now copies the settings, removes those hooks from the copy with `budget.py vault remove`, starts from the copy and compares the result with it.
 
 **`just tools-update` upgrades a uv tool that was installed with an exact pin (backlog n-3951d2).** `uv tool upgrade` keeps an install pin such as `uv tool install graphifyy==0.9.128` and answers "Nothing to upgrade", so the tool stayed behind while FRESHNESS kept naming it. The recipe now reads uv's exact-pin answer and reinstalls that one tool with `uv tool install <package>@latest`; every other tool is upgraded as before, and the installed version is still written to `docs/upstream.toml`. The self-test runs it against a stand-in uv: the pinned tool is reinstalled, its recorded pin moves, and a second run does not reinstall it.
