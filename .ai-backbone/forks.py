@@ -633,10 +633,20 @@ def create_draft(name, kind, target, title, body_file, base="", branch=""):
 
 def comment_repo(name):
     """owner/repo of the fork's recorded upstream; a comment goes only there."""
-    slug = repository_slug(state_for(name).get("upstream", ""))
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", slug):
+    slug = remote_slug(state_for(name).get("upstream", ""))
+    if not slug:
         raise ForkError("the upstream of this fork is not an owner/repo address, so a comment has no place to go")
     return slug
+
+
+def require_comment_place(name, draft, number):
+    """A comment draft is sent only to the number asked for, in the fork's current upstream."""
+    if draft.get("kind") != "comment":
+        return
+    if draft.get("target") != number:
+        raise ForkError(f"this draft targets #{draft.get('target')}, not #{number}; draft it again under its own number")
+    if draft.get("repo") != comment_repo(name):
+        raise ForkError(f"this draft is for {draft.get('repo')}, not the fork's upstream {comment_repo(name)}; draft it again")
 
 
 def migrate_legacy_pr(name):
@@ -713,6 +723,7 @@ def approve_draft(name, kind, branch=""):
     if os.environ.get("AI_BACKBONE_FORK_WORKER"):
         raise ForkError("a worker can never approve a forge post")
     draft, path = load_draft(name, kind, branch)
+    require_comment_place(name, draft, branch)
     if draft.get("posted"):
         raise ForkError("this draft was already posted")
     require_head(draft)
@@ -752,6 +763,7 @@ def post_draft(name, kind, branch=""):
         raise ForkError("a worker can never post an issue or pull request")
     rules_check(name)
     draft, path = load_draft(name, kind, branch)
+    require_comment_place(name, draft, branch)
     if draft.get("posted"):
         raise ForkError("this draft was already posted")
     require_head(draft)

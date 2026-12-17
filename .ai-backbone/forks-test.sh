@@ -178,7 +178,10 @@ f47_comment=brain/forks/sample/drafts/comment-12.json
 cp "$f47_state" "$tmp/f47-state.bak"
 check "a comment draft is refused when the upstream is not an owner/repo address" \
   "says 'not an owner/repo address' just fork-draft sample comment 12 '' '$tmp/f47-comment-body' && [ ! -e '$f47_comment' ]"
-perl -pi -e 's#"upstream": "[^"]*"#"upstream": "https://github.com/upstream-owner/example.git"#' "$f47_state"
+perl -pi -e 's#"upstream": "[^"]*"#"upstream": "upstream-owner/example"#' "$f47_state"
+check "a comment draft is refused when the upstream is a relative path with two components" \
+  "says 'not an owner/repo address' just fork-draft sample comment 12 '' '$tmp/f47-comment-body' && [ ! -e '$f47_comment' ]"
+perl -pi -e 's#"upstream": "[^"]*"#"upstream": "https://forge.example/upstream-owner/example.git"#' "$f47_state"
 check "a comment target that is not a number is refused" \
   "says 'issue or pull-request number' just fork-draft sample comment upstream-owner/example '' '$tmp/f47-comment-body' && says 'issue or pull-request number' just fork-draft sample comment 12x '' '$tmp/f47-comment-body' && says 'issue or pull-request number' just fork-draft sample comment 0 '' '$tmp/f47-comment-body'"
 check "a comment has no title" \
@@ -194,6 +197,11 @@ check "a changed comment repository refuses the post" \
   "perl -pi -e 's#upstream-owner/example#upstream-owner/examplf#' '$f47_comment' && says 'differs from the approved exact text' env AI_BACKBONE_FORK_FORGE='$tmp/f47-forge.py' FAKE_FORK_LOG.calls='$tmp/f47-forge-calls' FAKE_FORK_LOG.posts='$tmp/f47-posts' just fork-post sample comment 12"
 perl -pi -e 's#upstream-owner/examplf#upstream-owner/example#' "$f47_comment"
 comment_posts=$(wc -l < "$tmp/f47-posts" | tr -d ' ')
+check "an approved comment is refused, with no forge call, after the fork's upstream changed" \
+  "perl -pi -e 's#\"upstream\": \"[^\"]*\"#\"upstream\": \"https://forge.example/other-owner/example.git\"#' '$f47_state' && says 'not the fork.s upstream' env AI_BACKBONE_FORK_FORGE='$tmp/f47-forge.py' FAKE_FORK_LOG.calls='$tmp/f47-forge-calls' FAKE_FORK_LOG.posts='$tmp/f47-posts' just fork-post sample comment 12 && [ \$(wc -l < '$tmp/f47-posts' | tr -d ' ') -eq $comment_posts ] && says 'not the fork.s upstream' just fork-approve sample comment 12"
+perl -pi -e 's#other-owner/example#upstream-owner/example#' "$f47_state"
+check "an approved comment draft copied under another number is refused, with no forge call" \
+  "cp '$f47_comment' brain/forks/sample/drafts/comment-13.json && says 'targets #12, not #13' env AI_BACKBONE_FORK_FORGE='$tmp/f47-forge.py' FAKE_FORK_LOG.calls='$tmp/f47-forge-calls' FAKE_FORK_LOG.posts='$tmp/f47-posts' just fork-post sample comment 13 && says 'targets #12, not #13' just fork-approve sample comment 13 && [ \$(wc -l < '$tmp/f47-posts' | tr -d ' ') -eq $comment_posts ]"
 check "posting the approved comment sends only its body to the issue's comments endpoint, once" \
   "env AI_BACKBONE_FORK_FORGE='$tmp/f47-forge.py' FAKE_FORK_LOG.calls='$tmp/f47-forge-calls' FAKE_FORK_LOG.posts='$tmp/f47-posts' just fork-post sample comment 12 && [ \$(wc -l < '$tmp/f47-posts' | tr -d ' ') -eq $((comment_posts + 1)) ] && tail -n 1 '$tmp/f47-posts' | grep -q '\"endpoint\": \"repos/upstream-owner/example/issues/12/comments\"' && tail -n 1 '$tmp/f47-posts' | grep -q '\"payload\": {\"body\": \"A reply.\\\\nSecond line.\\\\n\"}' && says 'already posted' env AI_BACKBONE_FORK_FORGE='$tmp/f47-forge.py' FAKE_FORK_LOG.calls='$tmp/f47-forge-calls' FAKE_FORK_LOG.posts='$tmp/f47-posts' just fork-post sample comment 12"
 cp "$tmp/f47-state.bak" "$f47_state"
