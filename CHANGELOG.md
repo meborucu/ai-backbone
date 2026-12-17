@@ -13,7 +13,7 @@ made one commit again.
 
 ## [Unreleased]
 
-**`just session-start` prints a project's own freshness lines (issue #5).** A recipe named `freshness-extra` in the project's `Justfile` runs (ten seconds at most) and its output lands inside the FRESHNESS block; a failing or slow one is one line, and no recipe means nothing changes. The self-test checks all four cases.
+**`just session-start` prints a project's own freshness lines (issue #5).** A recipe named `freshness-extra` in the project's `Justfile` runs (ten seconds at most, then the whole recipe and everything it started is stopped) and its output lands inside the FRESHNESS block; its `Behind:` line is the first job even when the built-in block said none; a failing or slow one is one line, no temporary file means it is skipped with one warning, and no recipe means nothing changes. The self-test checks all four cases.
 
 **The self-test's hourly vault hook check no longer fails on a machine that already has those hooks.** It started from the machine's own `.claude/settings.json`, so where the hourly vault hooks were already installed, the install-and-remove round trip could not tell its own hooks from the ones that were there. It now copies the settings, removes those hooks from the copy with `budget.py vault remove`, starts from the copy and compares the result with it.
 
