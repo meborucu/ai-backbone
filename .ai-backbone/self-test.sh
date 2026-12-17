@@ -243,7 +243,11 @@ lane_wants() {
     *) printf 'unknown suite lane: %s\n' "${AI_BACKBONE_SUITE_LANE}" >&2; exit 2 ;;
   esac
 }
-py=$(just -f "$root/Justfile" _py)
+# just is a native program: it reads a POSIX path as C:\c\Users\... unless Git Bash converts
+# it, and MSYS_NO_PATHCONV=1 (Claude Code sets it) turns that off. Hand just the native form
+# (C:/Users/...) so $py is found either way. Elsewhere it is $root itself.
+rootn=$(cygpath -m "$root" 2>/dev/null || printf '%s' "$root")
+py=$(just -f "$rootn/Justfile" _py)
 # cargo-audit stand-in (n-2ed2cf).
 install_audit_standin() {
   [ -n "${AI_BACKBONE_AUDIT_STANDIN:-}" ] && return 0
@@ -436,7 +440,7 @@ pf_uv() { printf '#!/bin/sh\n[ "$1 $2" = "python find" ] && echo "%s"\n' "$2" > 
 # call, so a real uv, python3, python or py on this machine (a CI runner has them) cannot answer.
 pf_tools="$pf/tools"; mkdir -p "$pf_tools"
 for t in just sh tr sed; do ln -sf "$(command -v "$t")" "$pf_tools/$t"; done
-pf_run() { env PATH="$1:$pf_tools" "$pf_tools/just" -f "$root/Justfile" -d "$root" _py; }
+pf_run() { env PATH="$1:$pf_tools" "$pf_tools/just" -f "$rootn/Justfile" -d "$rootn" _py; }
 # pf_is dir expected: the resolver answers the expected path with only that dir to look in; else show both
 pf_is() { got=$(pf_run "$1"); [ "$got" = "$2" ] && return 0; printf 'expected: %s\n     got: %s\n' "$2" "$got"; return 1; }
 pf_fake "$pf/a" python3 12
@@ -455,6 +459,7 @@ check "uv comes first, and its answer is run to see its version" "pf_is '$pf/g' 
 check "a uv answer older than 3.11 is passed over like any other" "pf_is '$pf/h' '$pf/h/python'"
 check "with nothing 3.11 or later, the first Python 3 that runs answers" "pf_is '$pf/d' '$pf/d/python3'"
 check "with only stubs it answers the word python3, as before" "pf_is '$pf/e' 'python3'"
+check "just finds the Justfile with Git Bash's path conversion off, so \$py is set" "[ -n '$py' ] && [ -n \"\$(env MSYS_NO_PATHCONV=1 just -f '$rootn/Justfile' _py)\" ]"
 check "fleet.sh asks just _py of the core.just it sits beside"        "grep -qF 'just --justfile \"\$core\" _py' '$root/.ai-backbone/fleet.sh'"
 
 fi
