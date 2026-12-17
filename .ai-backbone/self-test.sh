@@ -40,6 +40,11 @@ unset WORKER WORKER_BIN WORKER_LADDER DELEGATE_BASE DELEGATE_IDLE DELEGATE_TIMEO
 unset AI_BACKBONE_GROUP_NAME AI_BACKBONE_GROUP_ROOT AI_BACKBONE_GROUP_PY AI_BACKBONE_GROUP_ACCEPT AI_BACKBONE_FORK_NAME AI_BACKBONE_FORK_WORKER
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
 tmp=$(mktemp -d)
+# Git Bash turns /tmp/... into C:\Users\...\Temp\... for the native just and git it starts,
+# unless MSYS_NO_PATHCONV=1 (Claude Code sets it) switches that off. Every fixture below
+# hands them POSIX paths and PATH entries, so the conversion is put back for this run.
+# Elsewhere the variable is not set and nothing changes.
+unset MSYS_NO_PATHCONV
 trap 'rm -rf "$tmp"' EXIT
 # prek writes a lock and a log under its home, and refuses to run when it cannot.
 # A sandbox that forbids ~/.cache/prek then fails every hook install and every
@@ -143,7 +148,10 @@ fileurl() { local p=$1; case "$p" in /*) printf 'file://%s' "$p" ;; *) printf 'f
 gitbin=$(dirname "$(command -v git)")
 # Where a request goes that must leave nothing: a port nobody listens on.
 dead=http://127.0.0.1:9
-printf '[include]\n\tpath = %s\n\tpath = %s\n' "$HOME/.gitconfig" "${XDG_CONFIG_HOME:-$HOME/.config}/git/config" > "$GIT_CONFIG_GLOBAL"
+# git itself reads this file, so the include paths are native ones too.
+homen=$HOME; xdgn=${XDG_CONFIG_HOME:-$HOME/.config}
+if command -v cygpath >/dev/null 2>&1; then homen=$(cygpath -m "$homen"); xdgn=$(cygpath -m "$xdgn"); fi
+printf '[include]\n\tpath = %s\n\tpath = %s\n' "$homen/.gitconfig" "$xdgn/git/config" > "$GIT_CONFIG_GLOBAL"
 # The include also brings this machine's own caps for heavy work (spec 026), and
 # a Mac that set them saw _heavy's checks fail. Read after the include, the empty
 # values win; a check that wants a cap gives it itself. Trimming build output
