@@ -193,17 +193,29 @@ def git_bytes(args, repo):
 
 
 def rule_blobs(repo, branch=""):
-    """The committed rule files of a local branch's tip (HEAD without a branch), read from the object store.
+    """The tracked rule files of a local branch's tip, or of the checkout without a branch.
 
     Ignored and untracked files (node_modules/*/CONTRIBUTING.md) are never part of it, so the
-    acknowledged digest and the digest of a branch come from the same set of files."""
-    ref = f"refs/heads/{branch}" if branch else "HEAD"
-    listing = git_bytes(["ls-tree", "-r", "-z", "--name-only", ref], repo)
+    acknowledged digest and the digest of a branch come from the same set of files. Without a
+    branch the files are read from the work tree, so an uncommitted change to a rule file still
+    stops the fork; with a branch they come from the object store, with no checkout."""
+    ref = f"refs/heads/{branch}" if branch else ""
+    if ref:
+        listing = git_bytes(["ls-tree", "-r", "-z", "--name-only", ref], repo)
+    else:
+        listing = git_bytes(["ls-files", "-z"], repo)
     names = sorted(
         n.decode("utf-8", "replace") for n in listing.split(b"\0")
         if n and n.decode("utf-8", "replace").rsplit("/", 1)[-1] in ("AGENTS.md", "CONTRIBUTING.md")
     )
-    return [(n, git_bytes(["cat-file", "blob", f"{ref}:{n}"], repo)) for n in names]
+    if ref:
+        return [(n, git_bytes(["cat-file", "blob", f"{ref}:{n}"], repo)) for n in names]
+    found = []
+    for n in names:
+        path = Path(repo) / n
+        if path.is_file():
+            found.append((n, path.read_bytes()))
+    return found
 
 
 def rule_files(repo):
