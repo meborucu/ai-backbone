@@ -247,6 +247,7 @@ lane_wants() {
     inbox) [ "$id" = inbox ]; return ;;
     recall) [ "$id" = recall ]; return ;;
     case) [ "$id" = case ]; return ;;
+    session) [ "$id" = session ]; return ;;
     *) printf 'unknown suite lane: %s\n' "${AI_BACKBONE_SUITE_LANE}" >&2; exit 2 ;;
   esac
 }
@@ -2053,7 +2054,7 @@ publish_ahead_line() {
   n=$(awk -v count="$1" '
     /^=== WORKING TREE ===/ { b = 1; next }
     /^=== / { b = 0 }
-    b && index($0, "main is " count " commits ahead of origin/main") && index($0, "git config ai-backbone.publish-on-save true; just publish") { c++ }
+    b && index($0, "main is " count " commits ahead of origin/main") && index($0, "git config ai-backbone.publish-on-save true; just publish") && $0 ~ /publish-on-save true; just publish$/ { c++ }
     END { print c + 0 }
   ' <<<"$out")
   [ "$n" = 1 ]
@@ -2077,6 +2078,21 @@ git commit -qm "chore: ahead 10" --no-verify
 check "ten ahead, publish-on-save unset: one line in WORKING TREE names the count and the fix" "publish_ahead_line 10"
 git config ai-backbone.publish-on-save false
 check "ten ahead with publish-on-save false says the same" "publish_ahead_line 10"
+# n-842b0b: in a group shell the line says `just publish shell`, but only when
+# that sends the shell's main: `just publish shell` pushes the checked-out
+# branch, and a project named shell takes the name first. The other layouts keep
+# a line that ends in `just publish` (checked above, to the end of the line).
+cp .ai-backbone/project.toml "$tmp/pub-project.toml.bak" 2>/dev/null; pubhad=$?
+printf 'layout = "group"\n' > .ai-backbone/project.toml
+check "in a group shell on main the publish line ends in just publish shell" "says 'publish-on-save true; just publish shell\$' just session-start"
+git switch -q -c pub-side
+check "in a group shell on another branch it says to switch to main first, not just publish shell" "says 'publish-on-save true; just publish \(sends one project; to send this shell.s main: git switch main' just session-start && ! says 'publish-on-save true; just publish shell\$' just session-start"
+git switch -q main
+git branch -q -D pub-side
+git init -q repos/shell
+check "in a group shell with a project named shell it explains the name conflict" "says 'publish-on-save true; just publish \(a project is named shell' just session-start && ! says 'publish-on-save true; just publish shell\$' just session-start"
+rm -rf repos/shell
+if [ "$pubhad" = 0 ]; then cp "$tmp/pub-project.toml.bak" .ai-backbone/project.toml; else rm -f .ai-backbone/project.toml; fi
 git config ai-backbone.publish-on-save true
 check "publish-on-save true stays quiet however far main is" "! says 'commits ahead of origin/main' just session-start"
 git config --unset ai-backbone.publish-on-save

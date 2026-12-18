@@ -201,7 +201,8 @@ GitHub's reason. `just session-start` mentions a push that did not pass, once,
 so a session that opens on a red branch starts by fixing it. When `main` is
 10 or more commits ahead of `origin/main` and `ai-backbone.publish-on-save`
 is unset or false, it names the count and the fix (`git config
-ai-backbone.publish-on-save true; just publish`). It says nothing about that
+ai-backbone.publish-on-save true; just publish`; in a group shell, `just publish
+shell`). It says nothing about that
 when there is no `origin`.
 
 No checks on GitHub (Actions off, or not set up yet)? Then this machine is the
