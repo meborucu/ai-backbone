@@ -194,7 +194,7 @@ check "one changed character in an approved comment body refuses the post" \
   "perl -pi -e 's/A reply/A Reply/' '$f47_comment' && says 'differs from the approved exact text' env AI_BACKBONE_FORK_FORGE='$tmp/f47-forge.py' FAKE_FORK_LOG.calls='$tmp/f47-forge-calls' FAKE_FORK_LOG.posts='$tmp/f47-posts' just fork-post sample comment 12"
 perl -pi -e 's/A Reply/A reply/' "$f47_comment"
 check "a changed comment repository refuses the post" \
-  "perl -pi -e 's#upstream-owner/example#upstream-owner/examplf#' '$f47_comment' && says 'differs from the approved exact text' env AI_BACKBONE_FORK_FORGE='$tmp/f47-forge.py' FAKE_FORK_LOG.calls='$tmp/f47-forge-calls' FAKE_FORK_LOG.posts='$tmp/f47-posts' just fork-post sample comment 12"
+  "perl -pi -e 's#upstream-owner/example#upstream-owner/examplf#' '$f47_comment' && says 'not the fork.s upstream' env AI_BACKBONE_FORK_FORGE='$tmp/f47-forge.py' FAKE_FORK_LOG.calls='$tmp/f47-forge-calls' FAKE_FORK_LOG.posts='$tmp/f47-posts' just fork-post sample comment 12"
 perl -pi -e 's#upstream-owner/examplf#upstream-owner/example#' "$f47_comment"
 comment_posts=$(wc -l < "$tmp/f47-posts" | tr -d ' ')
 check "an approved comment is refused, with no forge call, after the fork's upstream changed" \
