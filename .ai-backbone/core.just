@@ -1520,8 +1520,70 @@ _session-start-body:
     # why that result is old.
     if [ "$layout" = single ] && [ -f docs/upstream.toml ] && [ -f .ai-backbone/upstream.py ]; then
       fresh=$("$(just _py)" .ai-backbone/upstream.py --freshness 2>&1) || fresh="${fresh:+$fresh$'\n'}upstream: could not run -> just upstream"
-      if [ -n "$fresh" ]; then printf '\n%s\n' "$fresh"; fi
     fi
+    # n-92059d: the project's own freshness lines. A Justfile recipe named
+    # freshness-extra (a server's upgradable packages, a pending reboot, image
+    # tags against their pins) prints inside the block, same rule: a line that
+    # says Behind is the first job. No recipe: nothing runs, nothing prints.
+    # Ten seconds at most (AI_BACKBONE_FRESHNESS_EXTRA_SECONDS lowers it for the
+    # self-test). No GNU timeout on macOS, so a small python launcher runs the
+    # recipe in its own process group (a job object tree on Windows) and, at the
+    # deadline, kills the whole group and waits for it: nothing the recipe
+    # started can go on working after session-start has moved on. A failing or
+    # slow recipe is one line and the session goes on.
+    fxout=""
+    if [ "$layout" = single ] && just --summary 2>/dev/null | tr ' ' '\n' | grep -qx freshness-extra; then
+      # mktemp makes the file private and fresh. If it cannot, the recipe is
+      # skipped: a guessable fallback name could be a symlink to someone's file.
+      if fx=$(mktemp 2>/dev/null) && [ -n "$fx" ]; then
+        "$(just _py)" - "$fx" "${AI_BACKBONE_FRESHNESS_EXTRA_SECONDS:-10}" <<'PY' 2>/dev/null
+    import os, subprocess, sys
+    out, secs = sys.argv[1], float(sys.argv[2])
+    win = os.name == "nt"
+    with open(out, "wb") as f:
+        kw = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if win else {"start_new_session": True}
+        p = subprocess.Popen(["just", "freshness-extra"], stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, **kw)
+        try:
+            sys.exit(1 if p.wait(timeout=secs) else 0)
+        except subprocess.TimeoutExpired:
+            if win:
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
+            else:
+                import signal
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            p.wait()
+            sys.exit(124)
+    PY
+        fxrc=$?
+        case "$fxrc" in
+          0) fxout=$(head -c 4000 "$fx") ;;
+          124) fxout="freshness-extra: no answer in ${AI_BACKBONE_FRESHNESS_EXTRA_SECONDS:-10} seconds, stopped -> just freshness-extra" ;;
+          *) fxout="freshness-extra: failed -> just freshness-extra" ;;
+        esac
+        rm -f "$fx"
+      else
+        fxout="freshness-extra: skipped, no temporary file could be made -> just freshness-extra"
+      fi
+    fi
+    # The built-in block ends in "First job: ...". A project line that says
+    # Behind (not "Behind: nothing") is a first job too, so the summary has to
+    # agree: when the built-in one says none, the project's line replaces it.
+    fxbehind=$(printf '%s\n' "$fxout" | grep -m1 -E '^Behind:' | grep -viE '^Behind: *nothing *$' || true)
+    if [ -n "${fresh:-}" ]; then
+      if [ -n "$fxbehind" ] && [ "$(printf '%s\n' "$fresh" | tail -n 1)" = "First job: none" ]; then
+        fresh=$(printf '%s\n' "$fresh" | sed '$d')
+      else
+        fxbehind=""
+      fi
+      printf '\n%s\n' "$fresh"
+    elif [ -n "$fxout" ]; then
+      printf '\n=== FRESHNESS (project) ===\n'
+    fi
+    if [ -n "$fxout" ]; then printf '%s\n' "$fxout"; fi
+    if [ -n "$fxbehind" ]; then echo "First job: the project's own line above (${fxbehind})"; fi
     # n-058e8b: only the desk prints the machine's list. Any other checkout
     # stays quiet. The mark is local git config, set by the installer.
     if [ "$(git config --local --get ai-backbone.desk 2>/dev/null || true)" = "true" ]; then

@@ -3620,6 +3620,32 @@ check "just upstream --refresh is a real run, and offline it says so" \
 rm -f .git/ai-backbone.last-check .git/ai-backbone.last-upstream
 check "session-start asks no source for anything while offline" "! says '[(]weekly check[)]' just session-start && [ ! -e .git/ai-backbone.last-upstream ] && [ ! -e .git/ai-backbone.last-check ]"
 check "session-start shows FRESHNESS, and offline it still finishes" "says '=== FRESHNESS' just session-start && says offline just session-start"
+# n-92059d: a project's own freshness-extra recipe prints inside the block.
+cp Justfile "$tmp/Justfile.fx"
+check "no freshness-extra recipe: session-start prints nothing of it" "! says 'freshness-extra|FX-LINE' just session-start"
+printf '\nfreshness-extra:\n    @echo "Behind: FX-LINE box has 3 upgradable packages"\n' >> Justfile
+check "a freshness-extra recipe's lines appear in session-start" "says 'Behind: FX-LINE box has 3' just session-start"
+cp "$tmp/Justfile.fx" Justfile; printf '\nfreshness-extra:\n    @exit 3\n' >> Justfile
+check "a failing freshness-extra is one line and session-start exits 0" "just session-start >'$tmp/fx.out' 2>&1 && [ \$(grep -c 'freshness-extra: failed' '$tmp/fx.out') -eq 1 ]"
+# A slow recipe is stopped as a whole: its nested command must not go on working
+# after the timeout, and session-start returns promptly (one second here, not ten).
+rm -f "$tmp/fx.late"
+cp "$tmp/Justfile.fx" Justfile; printf '\nfreshness-extra:\n    @(sleep 4; touch "%s") & sleep 30\n' "$tmp/fx.late" >> Justfile
+fx_t0=$(date +%s)
+check "a slow freshness-extra is one line and session-start exits 0" "env AI_BACKBONE_FRESHNESS_EXTRA_SECONDS=1 just session-start >'$tmp/fx.out' 2>&1 && [ \$(grep -c 'freshness-extra: no answer' '$tmp/fx.out') -eq 1 ]"
+check "a slow freshness-extra returns promptly (well before the recipe's own 30 seconds)" "[ \$(( \$(date +%s) - $fx_t0 )) -lt 20 ]"
+sleep 6
+check "a slow freshness-extra is stopped whole: its nested command does not finish after the timeout" "[ ! -e '$tmp/fx.late' ]"
+# The project's own Behind line is a first job: the summary must agree with it.
+cp "$tmp/Justfile.fx" Justfile; printf '\nfreshness-extra:\n    @echo "Behind: FX-ONLY box has 3 upgradable packages"\n' >> Justfile
+check "a project whose only outstanding update is its own line: First job is not none" "just session-start >'$tmp/fx.out' 2>&1 && grep -q 'Behind: FX-ONLY' '$tmp/fx.out' && ! grep -q '^First job: none' '$tmp/fx.out' && grep -q '^First job: .*FX-ONLY' '$tmp/fx.out'"
+cp "$tmp/Justfile.fx" Justfile; printf '\nfreshness-extra:\n    @echo "Behind: nothing"\n' >> Justfile
+check "a project line that says Behind: nothing leaves the built-in First job alone" "just session-start >'$tmp/fx.out' 2>&1 && grep -q '^First job: none' '$tmp/fx.out' && ! grep -q 'FX-ONLY' '$tmp/fx.out'"
+# If mktemp cannot make a file, the recipe is skipped with one warning and never run.
+cp "$tmp/Justfile.fx" Justfile; printf '\nfreshness-extra:\n    @touch "%s"; echo "Behind: FX-RAN"\n' "$tmp/fx.ran" >> Justfile
+mkdir -p "$tmp/fx-nomktemp"; printf '#!/bin/sh\nexit 1\n' > "$tmp/fx-nomktemp/mktemp"; chmod +x "$tmp/fx-nomktemp/mktemp"; rm -f "$tmp/fx.ran"
+check "no temporary file: the recipe is skipped with one warning and never runs" "env PATH='$tmp/fx-nomktemp':\"\$PATH\" just session-start >'$tmp/fx.out' 2>&1 && [ \$(grep -c 'freshness-extra: skipped' '$tmp/fx.out') -eq 1 ] && [ ! -e '$tmp/fx.ran' ] && ! grep -q 'FX-RAN' '$tmp/fx.out'"
+cp "$tmp/Justfile.fx" Justfile
 # Until 3.19.1 a source that could not be read was never counted blind: the
 # reason landed in the column the summary read from, so a report that read
 # nothing at all still ended with "Everything watched is current". An unknown
