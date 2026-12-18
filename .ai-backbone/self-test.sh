@@ -239,6 +239,7 @@ lane_wants() {
     inbox) [ "$id" = inbox ]; return ;;
     recall) [ "$id" = recall ]; return ;;
     case) [ "$id" = case ]; return ;;
+    session) [ "$id" = session ]; return ;;
     *) printf 'unknown suite lane: %s\n' "${AI_BACKBONE_SUITE_LANE}" >&2; exit 2 ;;
   esac
 }
@@ -2008,6 +2009,11 @@ st="$tmp/session-tools"
 cd "$st" || exit 1
 # The specs that are open. Until now a session began with the journal, the
 # commits and the backlog, and nothing said that a spec was half built.
+# k13: Claude Code sets MSYS_NO_PATHCONV=1, so a bare "$PWD" (/c/Users/...) reaches the
+# native just unconverted and its cygpath call dies with Windows error 267. The inner
+# calls pass a native path (pwd -W), and the recipe must run with the variable set.
+check "no recipe hands just a bare \$PWD as --working-directory (it is /c/... under MSYS_NO_PATHCONV)" "! grep -qF -e '--working-directory \"\$PWD' '$root/.ai-backbone/core.just'"
+check "session-start runs with MSYS_NO_PATHCONV=1 set (a Claude Code worker on Windows)" "! says 'os error 267' env MSYS_NO_PATHCONV=1 just session-start"
 check "session-start is quiet about specs while none is open" "says '^=== LAST COMMITS' just session-start && ! says '^Spec |docs/specs' just session-start"
 just spec 'first idea' >/dev/null 2>&1
 printf -- '---\nstatus: approved\n---\n\n# 002\n\n## Acceptance\n\n- [ ] never counted\n\n## Tasks\n\n- [x] one\n- [~] half done, which is open: it runs\n      on to a second line\n- [ ] three\n' > docs/specs/002-second.md
@@ -2040,7 +2046,7 @@ publish_ahead_line() {
   n=$(awk -v count="$1" '
     /^=== WORKING TREE ===/ { b = 1; next }
     /^=== / { b = 0 }
-    b && index($0, "main is " count " commits ahead of origin/main") && index($0, "git config ai-backbone.publish-on-save true; just publish") { c++ }
+    b && index($0, "main is " count " commits ahead of origin/main") && index($0, "git config ai-backbone.publish-on-save true; just publish") && $0 ~ /publish-on-save true; just publish$/ { c++ }
     END { print c + 0 }
   ' <<<"$out")
   [ "$n" = 1 ]
@@ -2064,6 +2070,21 @@ git commit -qm "chore: ahead 10" --no-verify
 check "ten ahead, publish-on-save unset: one line in WORKING TREE names the count and the fix" "publish_ahead_line 10"
 git config ai-backbone.publish-on-save false
 check "ten ahead with publish-on-save false says the same" "publish_ahead_line 10"
+# n-842b0b: in a group shell the line says `just publish shell`, but only when
+# that sends the shell's main: `just publish shell` pushes the checked-out
+# branch, and a project named shell takes the name first. The other layouts keep
+# a line that ends in `just publish` (checked above, to the end of the line).
+cp .ai-backbone/project.toml "$tmp/pub-project.toml.bak" 2>/dev/null; pubhad=$?
+printf 'layout = "group"\n' > .ai-backbone/project.toml
+check "in a group shell on main the publish line ends in just publish shell" "says 'publish-on-save true; just publish shell\$' just session-start"
+git switch -q -c pub-side
+check "in a group shell on another branch it says to switch to main first, not just publish shell" "says 'publish-on-save true; just publish \(sends one project; to send this shell.s main: git switch main' just session-start && ! says 'publish-on-save true; just publish shell\$' just session-start"
+git switch -q main
+git branch -q -D pub-side
+git init -q repos/shell
+check "in a group shell with a project named shell it explains the name conflict" "says 'publish-on-save true; just publish \(a project is named shell' just session-start && ! says 'publish-on-save true; just publish shell\$' just session-start"
+rm -rf repos/shell
+if [ "$pubhad" = 0 ]; then cp "$tmp/pub-project.toml.bak" .ai-backbone/project.toml; else rm -f .ai-backbone/project.toml; fi
 git config ai-backbone.publish-on-save true
 check "publish-on-save true stays quiet however far main is" "! says 'commits ahead of origin/main' just session-start"
 git config --unset ai-backbone.publish-on-save
@@ -3602,7 +3623,7 @@ check "the backbone's tool pins name a version for just, prek, graphify, uv, git
 check "the backbone watches claude-code, and no longer grok, zed or the two ideas (they are references in the backbone's brain)" \
   "! grep -qx 'name = \"grok\"' '$root/docs/upstream.toml' && grep -qx 'source = \"pointer:https://downloads.claude.ai/claude-code-releases/stable\"' '$root/docs/upstream.toml' && ! grep -q 'zed-industries\\|agent-orchestrator\\|claude-delegator' '$root/docs/upstream.toml'"
 check "the backbone watches opencode on the Homebrew formula it installs from" \
-  "grep -qx 'name = \"opencode\"' '$root/docs/upstream.toml' && grep -qx 'source = \"brew:opencode\"' '$root/docs/upstream.toml' && grep -qx 'pin = \"2.3.2\"' '$root/docs/upstream.toml' && ! grep -qx 'source = \"github:anomalyco/opencode\"' '$root/docs/upstream.toml'"
+  "grep -qx 'name = \"opencode\"' '$root/docs/upstream.toml' && grep -qx 'source = \"brew:opencode\"' '$root/docs/upstream.toml' && grep -qx 'pin = \"2.5.1\"' '$root/docs/upstream.toml' && ! grep -qx 'source = \"github:anomalyco/opencode\"' '$root/docs/upstream.toml'"
 check "the backbone watches kimi on the Homebrew formula it installs from" \
   "grep -qx 'name = \"kimi\"' '$root/docs/upstream.toml' && grep -qx 'source = \"brew:kimi-code\"' '$root/docs/upstream.toml' && grep -qx 'pin = \"2.6.3\"' '$root/docs/upstream.toml'"
 check "the two ideas are no longer pinned: the watch list holds no idea row" \
@@ -3615,6 +3636,32 @@ check "just upstream --refresh is a real run, and offline it says so" \
 rm -f .git/ai-backbone.last-check .git/ai-backbone.last-upstream
 check "session-start asks no source for anything while offline" "! says '[(]weekly check[)]' just session-start && [ ! -e .git/ai-backbone.last-upstream ] && [ ! -e .git/ai-backbone.last-check ]"
 check "session-start shows FRESHNESS, and offline it still finishes" "says '=== FRESHNESS' just session-start && says offline just session-start"
+# n-92059d: a project's own freshness-extra recipe prints inside the block.
+cp Justfile "$tmp/Justfile.fx"
+check "no freshness-extra recipe: session-start prints nothing of it" "! says 'freshness-extra|FX-LINE' just session-start"
+printf '\nfreshness-extra:\n    @echo "Behind: FX-LINE box has 3 upgradable packages"\n' >> Justfile
+check "a freshness-extra recipe's lines appear in session-start" "says 'Behind: FX-LINE box has 3' just session-start"
+cp "$tmp/Justfile.fx" Justfile; printf '\nfreshness-extra:\n    @exit 3\n' >> Justfile
+check "a failing freshness-extra is one line and session-start exits 0" "just session-start >'$tmp/fx.out' 2>&1 && [ \$(grep -c 'freshness-extra: failed' '$tmp/fx.out') -eq 1 ]"
+# A slow recipe is stopped as a whole: its nested command must not go on working
+# after the timeout, and session-start returns promptly (one second here, not ten).
+rm -f "$tmp/fx.late"
+cp "$tmp/Justfile.fx" Justfile; printf '\nfreshness-extra:\n    @(sleep 4; touch "%s") & sleep 30\n' "$tmp/fx.late" >> Justfile
+fx_t0=$(date +%s)
+check "a slow freshness-extra is one line and session-start exits 0" "env AI_BACKBONE_FRESHNESS_EXTRA_SECONDS=1 just session-start >'$tmp/fx.out' 2>&1 && [ \$(grep -c 'freshness-extra: no answer' '$tmp/fx.out') -eq 1 ]"
+check "a slow freshness-extra returns promptly (well before the recipe's own 30 seconds)" "[ \$(( \$(date +%s) - $fx_t0 )) -lt 20 ]"
+sleep 6
+check "a slow freshness-extra is stopped whole: its nested command does not finish after the timeout" "[ ! -e '$tmp/fx.late' ]"
+# The project's own Behind line is a first job: the summary must agree with it.
+cp "$tmp/Justfile.fx" Justfile; printf '\nfreshness-extra:\n    @echo "Behind: FX-ONLY box has 3 upgradable packages"\n' >> Justfile
+check "a project whose only outstanding update is its own line: First job is not none" "just session-start >'$tmp/fx.out' 2>&1 && grep -q 'Behind: FX-ONLY' '$tmp/fx.out' && ! grep -q '^First job: none' '$tmp/fx.out' && grep -q '^First job: .*FX-ONLY' '$tmp/fx.out'"
+cp "$tmp/Justfile.fx" Justfile; printf '\nfreshness-extra:\n    @echo "Behind: nothing"\n' >> Justfile
+check "a project line that says Behind: nothing leaves the built-in First job alone" "just session-start >'$tmp/fx.out' 2>&1 && grep -q '^First job: none' '$tmp/fx.out' && ! grep -q 'FX-ONLY' '$tmp/fx.out'"
+# If mktemp cannot make a file, the recipe is skipped with one warning and never run.
+cp "$tmp/Justfile.fx" Justfile; printf '\nfreshness-extra:\n    @touch "%s"; echo "Behind: FX-RAN"\n' "$tmp/fx.ran" >> Justfile
+mkdir -p "$tmp/fx-nomktemp"; printf '#!/bin/sh\nexit 1\n' > "$tmp/fx-nomktemp/mktemp"; chmod +x "$tmp/fx-nomktemp/mktemp"; rm -f "$tmp/fx.ran"
+check "no temporary file: the recipe is skipped with one warning and never runs" "env PATH='$tmp/fx-nomktemp':\"\$PATH\" just session-start >'$tmp/fx.out' 2>&1 && [ \$(grep -c 'freshness-extra: skipped' '$tmp/fx.out') -eq 1 ] && [ ! -e '$tmp/fx.ran' ] && ! grep -q 'FX-RAN' '$tmp/fx.out'"
+cp "$tmp/Justfile.fx" Justfile
 # Until 3.19.1 a source that could not be read was never counted blind: the
 # reason landed in the column the summary read from, so a report that read
 # nothing at all still ended with "Everything watched is current". An unknown
