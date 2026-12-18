@@ -1672,7 +1672,24 @@ _session-start-body:
           ''|*[!0-9]*) ;;
           *)
             if [ "$ahead" -ge 10 ]; then
-              echo "Publish: main is $ahead commits ahead of origin/main, and publish-on-save is off. Fix: git config ai-backbone.publish-on-save true; just publish"
+              # n-842b0b: in a group shell a bare `just publish` sends one
+              # project and the shell stays ahead; `just publish shell` sends it.
+              # `just publish shell` sends the checked-out branch, and a project
+              # named shell takes the name first, so it is named only when it
+              # will send main of the shell itself.
+              pubcmd="just publish"
+              pubnote=""
+              if [ "$(just _layout)" = group ]; then
+                gnames=$(just _group-names 2>/dev/null || true)
+                if grep -qxF shell <<<"$gnames" || git -C repos/shell rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+                  pubnote=" (a project is named shell, so 'just publish shell' sends that project, not this shell)"
+                elif [ "$(git symbolic-ref -q --short HEAD 2>/dev/null || true)" != main ]; then
+                  pubnote=" (sends one project; to send this shell's main: git switch main, then just publish shell)"
+                else
+                  pubcmd="just publish shell"
+                fi
+              fi
+              echo "Publish: main is $ahead commits ahead of origin/main, and publish-on-save is off. Fix: git config ai-backbone.publish-on-save true; $pubcmd$pubnote"
             fi
             ;;
         esac
