@@ -255,7 +255,7 @@ ci-init lang="":
     src=""
     if [ -n "$(just _is-backbone)" ]; then src="$root"; else src=$(just _backbone 2>/dev/null) || true; fi
     if [ "$code" != "." ]; then cd "$code"; fi
-    export JUST_JUSTFILE="$root/Justfile" JUST_WORKING_DIRECTORY="$root"
+    export JUST_JUSTFILE="$(cygpath -m "$root/Justfile" 2>/dev/null || printf %s "$root/Justfile")" JUST_WORKING_DIRECTORY="$(cygpath -m "$root" 2>/dev/null || printf %s "$root")"
     # `just ci-init image`: not a language but the delivery after the checks
     # (spec 026). A recipe of its own would have been the 41st a new project
     # lists; it is a kind of check written once, like the others here.
@@ -7017,7 +7017,7 @@ ci run="":
     code=$(just _code-dir)
     if [ "$code" != "." ]; then
       cd "$code"
-      export JUST_JUSTFILE="$root/Justfile" JUST_WORKING_DIRECTORY="$PWD"
+      export JUST_JUSTFILE="$(cygpath -m "$root/Justfile" 2>/dev/null || printf %s "$root/Justfile")" JUST_WORKING_DIRECTORY="$(cygpath -m "$PWD" 2>/dev/null || printf %s "$PWD")"
     fi
     if [ -z "$(just _is-repo)" ]; then echo "No git repo yet. Run: git init"; exit 0; fi
     if [ -z "$1" ] && ! compgen -G '.github/workflows/*.y*ml' >/dev/null; then
@@ -7243,7 +7243,7 @@ _map-if-stale:
     root=$PWD
     code=$(just _code-dir)
     if [ "$code" != "." ]; then cd "$code"; fi
-    export JUST_JUSTFILE="$root/Justfile" JUST_WORKING_DIRECTORY="$PWD"
+    export JUST_JUSTFILE="$(cygpath -m "$root/Justfile" 2>/dev/null || printf %s "$root/Justfile")" JUST_WORKING_DIRECTORY="$(cygpath -m "$PWD" 2>/dev/null || printf %s "$PWD")"
     map=graphify-out/GRAPH_REPORT.md
     if [ ! -f "$map" ]; then exit 0; fi
     git rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0
@@ -7377,7 +7377,7 @@ update-map:
         grep -qxF '/graphify-out/' "$excl" 2>/dev/null || printf '/graphify-out/\n' >> "$excl"
       fi
     fi
-    export JUST_JUSTFILE="$root/Justfile" JUST_WORKING_DIRECTORY="$PWD"
+    export JUST_JUSTFILE="$(cygpath -m "$root/Justfile" 2>/dev/null || printf %s "$root/Justfile")" JUST_WORKING_DIRECTORY="$(cygpath -m "$PWD" 2>/dev/null || printf %s "$PWD")"
     if [ -z "$(just _has-code)" ]; then
       echo "No program code here yet. Nothing to map."
       echo "(The map is drawn from code. A site of HTML and CSS, or SQL files alone, never gets one.)"
