@@ -255,7 +255,7 @@ ci-init lang="":
     src=""
     if [ -n "$(just _is-backbone)" ]; then src="$root"; else src=$(just _backbone 2>/dev/null) || true; fi
     if [ "$code" != "." ]; then cd "$code"; fi
-    export JUST_JUSTFILE="$root/Justfile" JUST_WORKING_DIRECTORY="$root"
+    export JUST_JUSTFILE="$(cygpath -m "$root/Justfile" 2>/dev/null || printf %s "$root/Justfile")" JUST_WORKING_DIRECTORY="$(cygpath -m "$root" 2>/dev/null || printf %s "$root")"
     # `just ci-init image`: not a language but the delivery after the checks
     # (spec 026). A recipe of its own would have been the 41st a new project
     # lists; it is a kind of check written once, like the others here.
@@ -486,6 +486,8 @@ doctor:
     check prek     "uv tool install prek"                                         || missing=1
     # RustSec's own reader (n-2ed2cf). The pin is the cargo-audit row.
     check cargo-audit "cargo install cargo-audit --version 0.23.0 --locked"      || missing=1
+    bwrap_problem=$(just _sandbox bwrap-problem)
+    if [ -n "$bwrap_problem" ]; then echo "  warn  $bwrap_problem"; fi
     # Spec 045: the same pinned package says whether its Chromium is installed.
     if just _browser executable >/dev/null 2>&1; then
       echo "  ok    Chromium (Playwright)"
@@ -1672,7 +1674,24 @@ _session-start-body:
           ''|*[!0-9]*) ;;
           *)
             if [ "$ahead" -ge 10 ]; then
-              echo "Publish: main is $ahead commits ahead of origin/main, and publish-on-save is off. Fix: git config ai-backbone.publish-on-save true; just publish"
+              # n-842b0b: in a group shell a bare `just publish` sends one
+              # project and the shell stays ahead; `just publish shell` sends it.
+              # `just publish shell` sends the checked-out branch, and a project
+              # named shell takes the name first, so it is named only when it
+              # will send main of the shell itself.
+              pubcmd="just publish"
+              pubnote=""
+              if [ "$(just _layout)" = group ]; then
+                gnames=$(just _group-names 2>/dev/null || true)
+                if grep -qxF shell <<<"$gnames" || git -C repos/shell rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+                  pubnote=" (a project is named shell, so 'just publish shell' sends that project, not this shell)"
+                elif [ "$(git symbolic-ref -q --short HEAD 2>/dev/null || true)" != main ]; then
+                  pubnote=" (sends one project; to send this shell's main: git switch main, then just publish shell)"
+                else
+                  pubcmd="just publish shell"
+                fi
+              fi
+              echo "Publish: main is $ahead commits ahead of origin/main, and publish-on-save is off. Fix: git config ai-backbone.publish-on-save true; $pubcmd$pubnote"
             fi
             ;;
         esac
@@ -3314,6 +3333,7 @@ delegate task="" fork-task="": (_requires-wsl "delegate")
       "Run long commands in the foreground. A background task is stopped when the turn ends." \
       "Wait on a long command until it ends; never poll its log or process in a loop (sleep, tail, ps, pgrep, Poll)." \
       "Send long test and walk output (just e2e, just test) to a file and read only the summary." \
+      "A timing test (sleep, elapsed time, a deadline) that fails inside the job may be background scheduling, not your change: macOS can run workers under taskpolicy -b, which wakes sleeps late. Before you chase it, run that test once on the default branch under the same conditions and compare; if it fails there too it is not your change. Name the test and the comparison in the report." \
       "$map_line" \
       "Start no sub-agent and no parallel task: other jobs share this machine and the weekly limit." \
       "Never run just publish, git push, just ship, or just deploy. Never call a server or GitHub. Never merge, rebase, or delete a branch." \
@@ -4405,6 +4425,23 @@ _sandbox *args:
     [ $# -gt 0 ] && shift
     case "$cmd" in
       tool) tool ;;
+      bwrap-problem)
+        # The probe's own error decides the advice: AppArmor is named only when
+        # the restriction is on and bubblewrap said it was refused a user
+        # namespace; any other failure is reported with what bubblewrap said.
+        if [ "$(tool)" = bwrap ] && ! bwrap_err=$(bwrap --ro-bind / / true 2>&1 >/dev/null); then
+          bwrap_err=$(printf '%s\n' "$bwrap_err" | grep -v '^[[:space:]]*$' | head -n 1)
+          if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ] \
+            && printf '%s\n' "$bwrap_err" | grep -qiE 'uid map|gid map|RTM_NEWADDR|new namespace|unshare'; then
+            echo 'AppArmor (kernel.apparmor_restrict_unprivileged_userns=1) blocks bubblewrap user namespaces.' \
+              'In /etc/apparmor.d/bwrap, put abi <abi/4.0>, and include <tunables/global> on separate lines, followed by' \
+              'profile bwrap /usr/bin/bwrap flags=(unconfined) { userns, include if exists <local/bwrap> }' \
+              'with the two rules on separate lines. Load it with sudo apparmor_parser -r /etc/apparmor.d/bwrap'
+          else
+            echo "bubblewrap could not start a sandbox (bwrap --ro-bind / / true failed: ${bwrap_err:-no error text})"
+          fi
+        fi
+        ;;
       profile)
         [ $# -ge 1 ] || die "_sandbox profile <out> --repo <dir> ..."
         out=$1; shift
@@ -4416,7 +4453,7 @@ _sandbox *args:
           *) die "no operating-system sandbox here: macOS needs /usr/bin/sandbox-exec, Linux needs bubblewrap (bwrap). Install it, or set DELEGATE_SANDBOX=off to run this worker unsandboxed" ;;
         esac
         ;;
-      *) die "_sandbox tool | profile <out> --repo <dir> ..." ;;
+      *) die "_sandbox tool | bwrap-problem | profile <out> --repo <dir> ..." ;;
     esac
 
 # The TCP listeners on this machine, one per line as "<pid> <command> <port>".
@@ -5116,14 +5153,15 @@ fleet *args: (_requires-wsl "fleet")
 
 # The fleet's timers (spec 050): the dispatcher and the system monitor every
 # minute and the quota governor every five, for this user, as launchd agents in
-# ~/Library/LaunchAgents on macOS or systemd user services and timers in
-# ~/.config/systemd/user on Linux. Running it again rewrites only
+# ~/Library/LaunchAgents on macOS, systemd user services and timers in
+# ~/.config/systemd/user on Linux, or Task Scheduler tasks on Windows (Git Bash,
+# issue #28) whose scripts sit in the fleet's state. Running it again rewrites only
 # what changed. It prints each file it wrote and where the logs go; the list
 # of files is kept in the fleet's state, for fleet-uninstall.
-# The fleet's timers: dispatcher and monitor every minute, quota governor every 5 (launchd or systemd) · just fleet-install
+# The fleet's timers: dispatcher and monitor every minute, quota governor every 5 (launchd, systemd or Task Scheduler) · just fleet-install
 [group('session')]
 [no-exit-message]
-fleet-install: (_requires-wsl "fleet-install")
+fleet-install:
     #!/usr/bin/env bash
     set -uo pipefail
     export FLEET_CONF="${FLEET_CONF:-$PWD/.ai-backbone/fleet.conf}"
@@ -5134,7 +5172,7 @@ fleet-install: (_requires-wsl "fleet-install")
 # Removes the fleet's timers, exactly what fleet-install wrote · just fleet-uninstall
 [group('session')]
 [no-exit-message]
-fleet-uninstall: (_requires-wsl "fleet-uninstall")
+fleet-uninstall:
     #!/usr/bin/env bash
     set -uo pipefail
     exec bash .ai-backbone/fleet.sh uninstall
@@ -7013,7 +7051,7 @@ ci run="":
     code=$(just _code-dir)
     if [ "$code" != "." ]; then
       cd "$code"
-      export JUST_JUSTFILE="$root/Justfile" JUST_WORKING_DIRECTORY="$PWD"
+      export JUST_JUSTFILE="$(cygpath -m "$root/Justfile" 2>/dev/null || printf %s "$root/Justfile")" JUST_WORKING_DIRECTORY="$(cygpath -m "$PWD" 2>/dev/null || printf %s "$PWD")"
     fi
     if [ -z "$(just _is-repo)" ]; then echo "No git repo yet. Run: git init"; exit 0; fi
     if [ -z "$1" ] && ! compgen -G '.github/workflows/*.y*ml' >/dev/null; then
@@ -7239,7 +7277,7 @@ _map-if-stale:
     root=$PWD
     code=$(just _code-dir)
     if [ "$code" != "." ]; then cd "$code"; fi
-    export JUST_JUSTFILE="$root/Justfile" JUST_WORKING_DIRECTORY="$PWD"
+    export JUST_JUSTFILE="$(cygpath -m "$root/Justfile" 2>/dev/null || printf %s "$root/Justfile")" JUST_WORKING_DIRECTORY="$(cygpath -m "$PWD" 2>/dev/null || printf %s "$PWD")"
     map=graphify-out/GRAPH_REPORT.md
     if [ ! -f "$map" ]; then exit 0; fi
     git rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0
@@ -7373,7 +7411,7 @@ update-map:
         grep -qxF '/graphify-out/' "$excl" 2>/dev/null || printf '/graphify-out/\n' >> "$excl"
       fi
     fi
-    export JUST_JUSTFILE="$root/Justfile" JUST_WORKING_DIRECTORY="$PWD"
+    export JUST_JUSTFILE="$(cygpath -m "$root/Justfile" 2>/dev/null || printf %s "$root/Justfile")" JUST_WORKING_DIRECTORY="$(cygpath -m "$PWD" 2>/dev/null || printf %s "$PWD")"
     if [ -z "$(just _has-code)" ]; then
       echo "No program code here yet. Nothing to map."
       echo "(The map is drawn from code. A site of HTML and CSS, or SQL files alone, never gets one.)"
