@@ -114,7 +114,10 @@ oc_wait_service() {
   # cannot see the stand-in there either: keep the short pause.
   if ! ps -ww -o args= -p $$ >/dev/null 2>&1; then sleep 0.3; return 0; fi
   local deadline=$((SECONDS + 30))
-  until ps -ww -o args= -p "$1" 2>/dev/null | grep -qF "$2 serve --service"; do
+  local seen
+  while :; do
+    seen=$(ps -ww -o args= -p "$1" 2>/dev/null)
+    case "$seen" in *"$2 serve --service"*) break ;; esac
     if [ "$SECONDS" -ge "$deadline" ] || ! kill -0 "$1" 2>/dev/null; then return 1; fi
     sleep 0.1
   done
