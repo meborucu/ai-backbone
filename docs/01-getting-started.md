@@ -80,7 +80,8 @@ Chromium is an optional warning.
 (for example `~/projects`), follow the Linux path above. The commands below
 print one line saying they need WSL2 when run natively on Windows:
 
-- `fleet`, `fleet-install`, `fleet-uninstall`, `fleet-watch`
+- `fleet`, `fleet-watch` (`fleet-install` and `fleet-uninstall` run in Git Bash
+  through Task Scheduler, but the lanes those timers start still need WSL2)
 - `delegate`, `delegate-accept`, `delegate-drop`
 - `secrets-to-brain`, `secrets-to-keystore`
 - `vault-sweep`, `vault-sweep-install`, `vault-sweep-remove`
@@ -201,7 +202,8 @@ GitHub's reason. `just session-start` mentions a push that did not pass, once,
 so a session that opens on a red branch starts by fixing it. When `main` is
 10 or more commits ahead of `origin/main` and `ai-backbone.publish-on-save`
 is unset or false, it names the count and the fix (`git config
-ai-backbone.publish-on-save true; just publish`). It says nothing about that
+ai-backbone.publish-on-save true; just publish`; in a group shell, `just publish
+shell`). It says nothing about that
 when there is no `origin`.
 
 No checks on GitHub (Actions off, or not set up yet)? Then this machine is the
