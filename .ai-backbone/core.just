@@ -3331,6 +3331,7 @@ delegate task="" fork-task="": (_requires-wsl "delegate")
       "Run long commands in the foreground. A background task is stopped when the turn ends." \
       "Wait on a long command until it ends; never poll its log or process in a loop (sleep, tail, ps, pgrep, Poll)." \
       "Send long test and walk output (just e2e, just test) to a file and read only the summary." \
+      "A timing test (sleep, elapsed time, a deadline) that fails inside the job may be background scheduling, not your change: macOS can run workers under taskpolicy -b, which wakes sleeps late. Before you chase it, run that test once on the default branch under the same conditions and compare; if it fails there too it is not your change. Name the test and the comparison in the report." \
       "$map_line" \
       "Start no sub-agent and no parallel task: other jobs share this machine and the weekly limit." \
       "Never run just publish, git push, just ship, or just deploy. Never call a server or GitHub. Never merge, rebase, or delete a branch." \
