@@ -40,6 +40,11 @@ unset WORKER WORKER_BIN WORKER_LADDER DELEGATE_BASE DELEGATE_IDLE DELEGATE_TIMEO
 unset AI_BACKBONE_GROUP_NAME AI_BACKBONE_GROUP_ROOT AI_BACKBONE_GROUP_PY AI_BACKBONE_GROUP_ACCEPT AI_BACKBONE_FORK_NAME AI_BACKBONE_FORK_WORKER
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
 tmp=$(mktemp -d)
+# Git Bash turns /tmp/... into C:\Users\...\Temp\... for the native just and git it starts,
+# unless MSYS_NO_PATHCONV=1 (Claude Code sets it) switches that off. Every fixture below
+# hands them POSIX paths and PATH entries, so the conversion is put back for this run.
+# Elsewhere the variable is not set and nothing changes.
+unset MSYS_NO_PATHCONV
 trap 'rm -rf "$tmp"' EXIT
 # prek writes a lock and a log under its home, and refuses to run when it cannot.
 # A sandbox that forbids ~/.cache/prek then fails every hook install and every
@@ -143,7 +148,10 @@ fileurl() { local p=$1; case "$p" in /*) printf 'file://%s' "$p" ;; *) printf 'f
 gitbin=$(dirname "$(command -v git)")
 # Where a request goes that must leave nothing: a port nobody listens on.
 dead=http://127.0.0.1:9
-printf '[include]\n\tpath = %s\n\tpath = %s\n' "$HOME/.gitconfig" "${XDG_CONFIG_HOME:-$HOME/.config}/git/config" > "$GIT_CONFIG_GLOBAL"
+# git itself reads this file, so the include paths are native ones too.
+homen=$HOME; xdgn=${XDG_CONFIG_HOME:-$HOME/.config}
+if command -v cygpath >/dev/null 2>&1; then homen=$(cygpath -m "$homen"); xdgn=$(cygpath -m "$xdgn"); fi
+printf '[include]\n\tpath = %s\n\tpath = %s\n' "$homen/.gitconfig" "$xdgn/git/config" > "$GIT_CONFIG_GLOBAL"
 # The include also brings this machine's own caps for heavy work (spec 026), and
 # a Mac that set them saw _heavy's checks fail. Read after the include, the empty
 # values win; a check that wants a cap gives it itself. Trimming build output
@@ -198,6 +206,19 @@ says() { local pat=$1; shift; local out; out=$( "$@" 2>&1 ); printf '%s\n' "$out
 # with something missing, and failing the suite for it teaches nobody anything.
 repo_doctor() { just doctor 2>&1 | sed -n '/^Repo:/,/^$/p'; }
 
+# Only the known restriction (AppArmor refusing bubblewrap a user namespace)
+# skips the sandbox checks. Any other probe failure is a FAIL with what
+# bubblewrap said, and the checks that need a sandbox are left out after it.
+skip_bwrap_checks() {
+  local problem
+  problem=$(just -f "$root/Justfile" _sandbox bwrap-problem) || return 1
+  [ -n "$problem" ] || return 1
+  case "$problem" in
+    AppArmor*) printf '  skipped: %s\n' "$problem" ;;
+    *) bad "bubblewrap starts a sandbox"; printf '        %s\n' "$problem" ;;
+  esac
+}
+
 # An unset lane runs every section. A section that needs files another section
 # built stays in that section's lane.
 lane_wants() {
@@ -206,7 +227,7 @@ lane_wants() {
     all) return 0 ;;
     rest)
       case "$id" in
-        suite|project|budget|save|clone|local|stable|session|radar|lint|plain|checks|build|flutter|ideas|notes|b27|b28|walk|fleet|fleetdisk|ports|panel|clash|profile|leaks|clean|inbox|recall|doctorwin|case) return 0 ;;
+        suite|project|budget|save|clone|local|stable|session|radar|lint|plain|checks|build|flutter|ideas|notes|b27|b28|walk|fleet|fleetdisk|ports|panel|clash|profile|leaks|clean|inbox|recall|doctorwin|bwrap|case) return 0 ;;
       esac
       return 1 ;;
     delegate) [ "$id" = delegate ] || [ "$id" = sccache ] || [ "$id" = sbxgit ] || [ "$id" = slots ]; return ;;
@@ -222,6 +243,7 @@ lane_wants() {
     gate) [ "$id" = gate ]; return ;;
     local) [ "$id" = local ]; return ;;
     doctorwin) [ "$id" = doctorwin ]; return ;;
+    bwrap) [ "$id" = bwrap ]; return ;;
     setup) [ "$id" = setup ]; return ;;
     walk) [ "$id" = walk ]; return ;;
     review) [ "$id" = review ]; return ;;
@@ -239,6 +261,7 @@ lane_wants() {
     inbox) [ "$id" = inbox ]; return ;;
     recall) [ "$id" = recall ]; return ;;
     case) [ "$id" = case ]; return ;;
+    session) [ "$id" = session ]; return ;;
     *) printf 'unknown suite lane: %s\n' "${AI_BACKBONE_SUITE_LANE}" >&2; exit 2 ;;
   esac
 }
@@ -400,13 +423,27 @@ wslbin="$tmp/wslbin"; mkdir -p "$wslbin" "$tmp/wslwork"
 printf '#!/bin/sh\necho MINGW64_NT-10.0.26300\n' > "$wslbin/uname"; chmod +x "$wslbin/uname"
 wsl_refused() {
   local r out rc
-  for r in delegate delegate-accept delegate-drop fleet fleet-install fleet-uninstall fleet-watch secrets-to-keystore secrets-to-brain vault-sweep vault-sweep-install vault-sweep-remove; do
+  for r in delegate delegate-accept delegate-drop fleet fleet-watch secrets-to-keystore secrets-to-brain vault-sweep vault-sweep-install vault-sweep-remove; do
     out=$(cd "$tmp/wslwork" && PATH="$wslbin:$PATH" just -f "$root/Justfile" -d "$tmp/wslwork" "$r" 2>&1); rc=$?
     [ "$rc" -eq 2 ] && grep -q "just $r needs WSL2 on Windows" <<<"$out" || { echo "$r: rc=$rc $out"; return 1; }
   done
   [ -z "$(ls -A "$tmp/wslwork")" ]
 }
 check "on Windows a recipe outside the daily set says it needs WSL2, exits 2 and changes nothing" "wsl_refused"
+# fleet-install and fleet-uninstall run on Git Bash through Task Scheduler (issue #28):
+# the guard lets them through. They may stop later (no schtasks here); only the guard is checked.
+wsl_let_through() {
+  local r out
+  for r in fleet-install fleet-uninstall; do
+    out=$(cd "$tmp/wslwork" && HOME="$tmp/wslhome" FLEET_HOME="$tmp/wslfleet" PATH="$wslbin:$PATH" just -f "$root/Justfile" -d "$tmp/wslwork" "$r" 2>&1)
+    ! grep -q "needs WSL2" <<<"$out" || { echo "$r: $out"; return 1; }
+  done
+}
+mkdir -p "$tmp/wslhome" "$tmp/wslfleet"
+# Stand-ins so this check never reaches a real Task Scheduler: on a Windows machine schtasks
+# is on PATH, and fleet-install would otherwise create (and uninstall delete) real tasks.
+for f in schtasks iconv; do printf '#!/bin/sh\necho "%s $*" >> "%s/wsl-stub.log"; exit 1\n' "$f" "$tmp" > "$wslbin/$f"; chmod +x "$wslbin/$f"; done
+check "on Windows fleet-install and fleet-uninstall are not stopped by the WSL2 guard" "wsl_let_through"
 mkdir -p "$tmp/linbin"; printf '#!/bin/sh
 echo Linux
 ' > "$tmp/linbin/uname"; chmod +x "$tmp/linbin/uname"
@@ -2018,6 +2055,11 @@ st="$tmp/session-tools"
 cd "$st" || exit 1
 # The specs that are open. Until now a session began with the journal, the
 # commits and the backlog, and nothing said that a spec was half built.
+# k13: Claude Code sets MSYS_NO_PATHCONV=1, so a bare "$PWD" (/c/Users/...) reaches the
+# native just unconverted and its cygpath call dies with Windows error 267. The inner
+# calls pass a native path (pwd -W), and the recipe must run with the variable set.
+check "no recipe hands just a bare \$PWD as --working-directory (it is /c/... under MSYS_NO_PATHCONV)" "! grep -qF -e '--working-directory \"\$PWD' '$root/.ai-backbone/core.just'"
+check "session-start runs with MSYS_NO_PATHCONV=1 set (a Claude Code worker on Windows)" "! says 'os error 267' env MSYS_NO_PATHCONV=1 just session-start"
 check "session-start is quiet about specs while none is open" "says '^=== LAST COMMITS' just session-start && ! says '^Spec |docs/specs' just session-start"
 just spec 'first idea' >/dev/null 2>&1
 printf -- '---\nstatus: approved\n---\n\n# 002\n\n## Acceptance\n\n- [ ] never counted\n\n## Tasks\n\n- [x] one\n- [~] half done, which is open: it runs\n      on to a second line\n- [ ] three\n' > docs/specs/002-second.md
@@ -2050,7 +2092,7 @@ publish_ahead_line() {
   n=$(awk -v count="$1" '
     /^=== WORKING TREE ===/ { b = 1; next }
     /^=== / { b = 0 }
-    b && index($0, "main is " count " commits ahead of origin/main") && index($0, "git config ai-backbone.publish-on-save true; just publish") { c++ }
+    b && index($0, "main is " count " commits ahead of origin/main") && index($0, "git config ai-backbone.publish-on-save true; just publish") && $0 ~ /publish-on-save true; just publish$/ { c++ }
     END { print c + 0 }
   ' <<<"$out")
   [ "$n" = 1 ]
@@ -2074,6 +2116,21 @@ git commit -qm "chore: ahead 10" --no-verify
 check "ten ahead, publish-on-save unset: one line in WORKING TREE names the count and the fix" "publish_ahead_line 10"
 git config ai-backbone.publish-on-save false
 check "ten ahead with publish-on-save false says the same" "publish_ahead_line 10"
+# n-842b0b: in a group shell the line says `just publish shell`, but only when
+# that sends the shell's main: `just publish shell` pushes the checked-out
+# branch, and a project named shell takes the name first. The other layouts keep
+# a line that ends in `just publish` (checked above, to the end of the line).
+cp .ai-backbone/project.toml "$tmp/pub-project.toml.bak" 2>/dev/null; pubhad=$?
+printf 'layout = "group"\n' > .ai-backbone/project.toml
+check "in a group shell on main the publish line ends in just publish shell" "says 'publish-on-save true; just publish shell\$' just session-start"
+git switch -q -c pub-side
+check "in a group shell on another branch it says to switch to main first, not just publish shell" "says 'publish-on-save true; just publish \(sends one project; to send this shell.s main: git switch main' just session-start && ! says 'publish-on-save true; just publish shell\$' just session-start"
+git switch -q main
+git branch -q -D pub-side
+git init -q repos/shell
+check "in a group shell with a project named shell it explains the name conflict" "says 'publish-on-save true; just publish \(a project is named shell' just session-start && ! says 'publish-on-save true; just publish shell\$' just session-start"
+rm -rf repos/shell
+if [ "$pubhad" = 0 ]; then cp "$tmp/pub-project.toml.bak" .ai-backbone/project.toml; else rm -f .ai-backbone/project.toml; fi
 git config ai-backbone.publish-on-save true
 check "publish-on-save true stays quiet however far main is" "! says 'commits ahead of origin/main' just session-start"
 git config --unset ai-backbone.publish-on-save
@@ -3612,7 +3669,7 @@ check "the backbone's tool pins name a version for just, prek, graphify, uv, git
 check "the backbone watches claude-code, and no longer grok, zed or the two ideas (they are references in the backbone's brain)" \
   "! grep -qx 'name = \"grok\"' '$root/docs/upstream.toml' && grep -qx 'source = \"pointer:https://downloads.claude.ai/claude-code-releases/stable\"' '$root/docs/upstream.toml' && ! grep -q 'zed-industries\\|agent-orchestrator\\|claude-delegator' '$root/docs/upstream.toml'"
 check "the backbone watches opencode on the Homebrew formula it installs from" \
-  "grep -qx 'name = \"opencode\"' '$root/docs/upstream.toml' && grep -qx 'source = \"brew:opencode\"' '$root/docs/upstream.toml' && grep -qx 'pin = \"2.3.2\"' '$root/docs/upstream.toml' && ! grep -qx 'source = \"github:anomalyco/opencode\"' '$root/docs/upstream.toml'"
+  "grep -qx 'name = \"opencode\"' '$root/docs/upstream.toml' && grep -qx 'source = \"brew:opencode\"' '$root/docs/upstream.toml' && grep -qx 'pin = \"2.5.1\"' '$root/docs/upstream.toml' && ! grep -qx 'source = \"github:anomalyco/opencode\"' '$root/docs/upstream.toml'"
 check "the backbone watches kimi on the Homebrew formula it installs from" \
   "grep -qx 'name = \"kimi\"' '$root/docs/upstream.toml' && grep -qx 'source = \"brew:kimi-code\"' '$root/docs/upstream.toml' && grep -qx 'pin = \"2.6.3\"' '$root/docs/upstream.toml'"
 check "the two ideas are no longer pinned: the watch list holds no idea row" \
@@ -3625,6 +3682,32 @@ check "just upstream --refresh is a real run, and offline it says so" \
 rm -f .git/ai-backbone.last-check .git/ai-backbone.last-upstream
 check "session-start asks no source for anything while offline" "! says '[(]weekly check[)]' just session-start && [ ! -e .git/ai-backbone.last-upstream ] && [ ! -e .git/ai-backbone.last-check ]"
 check "session-start shows FRESHNESS, and offline it still finishes" "says '=== FRESHNESS' just session-start && says offline just session-start"
+# n-92059d: a project's own freshness-extra recipe prints inside the block.
+cp Justfile "$tmp/Justfile.fx"
+check "no freshness-extra recipe: session-start prints nothing of it" "! says 'freshness-extra|FX-LINE' just session-start"
+printf '\nfreshness-extra:\n    @echo "Behind: FX-LINE box has 3 upgradable packages"\n' >> Justfile
+check "a freshness-extra recipe's lines appear in session-start" "says 'Behind: FX-LINE box has 3' just session-start"
+cp "$tmp/Justfile.fx" Justfile; printf '\nfreshness-extra:\n    @exit 3\n' >> Justfile
+check "a failing freshness-extra is one line and session-start exits 0" "just session-start >'$tmp/fx.out' 2>&1 && [ \$(grep -c 'freshness-extra: failed' '$tmp/fx.out') -eq 1 ]"
+# A slow recipe is stopped as a whole: its nested command must not go on working
+# after the timeout, and session-start returns promptly (one second here, not ten).
+rm -f "$tmp/fx.late"
+cp "$tmp/Justfile.fx" Justfile; printf '\nfreshness-extra:\n    @(sleep 4; touch "%s") & sleep 30\n' "$tmp/fx.late" >> Justfile
+fx_t0=$(date +%s)
+check "a slow freshness-extra is one line and session-start exits 0" "env AI_BACKBONE_FRESHNESS_EXTRA_SECONDS=1 just session-start >'$tmp/fx.out' 2>&1 && [ \$(grep -c 'freshness-extra: no answer' '$tmp/fx.out') -eq 1 ]"
+check "a slow freshness-extra returns promptly (well before the recipe's own 30 seconds)" "[ \$(( \$(date +%s) - $fx_t0 )) -lt 20 ]"
+sleep 6
+check "a slow freshness-extra is stopped whole: its nested command does not finish after the timeout" "[ ! -e '$tmp/fx.late' ]"
+# The project's own Behind line is a first job: the summary must agree with it.
+cp "$tmp/Justfile.fx" Justfile; printf '\nfreshness-extra:\n    @echo "Behind: FX-ONLY box has 3 upgradable packages"\n' >> Justfile
+check "a project whose only outstanding update is its own line: First job is not none" "just session-start >'$tmp/fx.out' 2>&1 && grep -q 'Behind: FX-ONLY' '$tmp/fx.out' && ! grep -q '^First job: none' '$tmp/fx.out' && grep -q '^First job: .*FX-ONLY' '$tmp/fx.out'"
+cp "$tmp/Justfile.fx" Justfile; printf '\nfreshness-extra:\n    @echo "Behind: nothing"\n' >> Justfile
+check "a project line that says Behind: nothing leaves the built-in First job alone" "just session-start >'$tmp/fx.out' 2>&1 && grep -q '^First job: none' '$tmp/fx.out' && ! grep -q 'FX-ONLY' '$tmp/fx.out'"
+# If mktemp cannot make a file, the recipe is skipped with one warning and never run.
+cp "$tmp/Justfile.fx" Justfile; printf '\nfreshness-extra:\n    @touch "%s"; echo "Behind: FX-RAN"\n' "$tmp/fx.ran" >> Justfile
+mkdir -p "$tmp/fx-nomktemp"; printf '#!/bin/sh\nexit 1\n' > "$tmp/fx-nomktemp/mktemp"; chmod +x "$tmp/fx-nomktemp/mktemp"; rm -f "$tmp/fx.ran"
+check "no temporary file: the recipe is skipped with one warning and never runs" "env PATH='$tmp/fx-nomktemp':\"\$PATH\" just session-start >'$tmp/fx.out' 2>&1 && [ \$(grep -c 'freshness-extra: skipped' '$tmp/fx.out') -eq 1 ] && [ ! -e '$tmp/fx.ran' ] && ! grep -q 'FX-RAN' '$tmp/fx.out'"
+cp "$tmp/Justfile.fx" Justfile
 # Until 3.19.1 a source that could not be read was never counted blind: the
 # reason landed in the column the summary read from, so a report that read
 # nothing at all still ended with "Everything watched is current". An unknown
@@ -4422,6 +4505,32 @@ check "the backbone's name check knows a shell's repositories, not the shell" "n
 # from the kinds of the commits since the last one, written into CHANGELOG.md,
 # tagged, and carried to GitHub with the backup. A throwaway project; the
 # commits planted below skip the hooks, the release commit does not.
+fi
+if lane_wants bwrap; then
+section "bubblewrap user namespace probe (n-e12c25)"
+bw_probe_bin="$tmp/bwrap-probe-bin"; mkdir -p "$bw_probe_bin"
+printf '#!/bin/sh\necho Linux\n' > "$bw_probe_bin/uname"
+printf '#!/bin/sh\n[ "$*" = "-n kernel.apparmor_restrict_unprivileged_userns" ] && echo "$BW_RESTRICT"\n' > "$bw_probe_bin/sysctl"
+printf '#!/bin/sh\n[ "$*" = "--ro-bind / / true" ] && [ "$BW_PROBE_OK" = 1 ] && exit 0\nprintf "%%s\\n" "$BW_ERR" >&2; exit 1\n' > "$bw_probe_bin/bwrap"
+chmod +x "$bw_probe_bin"/*
+bw_doctor() { PATH="$bw_probe_bin:$PATH" just -f "$root/Justfile" doctor; }
+# The helper's FAIL is caught here, in a subshell, so the stand-in case does not
+# turn this suite red.
+bw_skip() { ( bad() { printf 'FAIL: %s\n' "$1"; }; PATH="$bw_probe_bin:$PATH" skip_bwrap_checks ); }
+bw_denied='bwrap: setting up uid map: Permission denied'
+bw_other='bwrap: execvp true: No such file or directory'
+check "doctor names the AppArmor restriction and the profile fix on one line" \
+  "BW_RESTRICT=1 BW_PROBE_OK=0 BW_ERR='$bw_denied' says '^  warn  AppArmor .*kernel.apparmor_restrict_unprivileged_userns=1.*abi <abi/4.0>,.*include <tunables/global>.*flags=\(unconfined\).*userns, include if exists <local/bwrap>.*sudo apparmor_parser -r /etc/apparmor.d/bwrap$' bw_doctor"
+check "the sandbox checks skip with the AppArmor reason" \
+  "BW_RESTRICT=1 BW_PROBE_OK=0 BW_ERR='$bw_denied' says '^  skipped: AppArmor .*blocks bubblewrap user namespaces' bw_skip && ! BW_RESTRICT=1 BW_PROBE_OK=0 BW_ERR='$bw_denied' says '^FAIL' bw_skip"
+check "a working bubblewrap probe does not warn or skip with the restriction on" \
+  "! BW_RESTRICT=1 BW_PROBE_OK=1 says '^  warn  .*bubblewrap' bw_doctor && ! BW_RESTRICT=1 BW_PROBE_OK=1 bw_skip"
+check "a probe that fails for another reason with the restriction on gets a general warning with bubblewrap's error" \
+  "BW_RESTRICT=1 BW_PROBE_OK=0 BW_ERR='$bw_other' says '^  warn  bubblewrap could not start a sandbox .*execvp true: No such file or directory' bw_doctor && ! BW_RESTRICT=1 BW_PROBE_OK=0 BW_ERR='$bw_other' says 'AppArmor|apparmor_parser' bw_doctor"
+check "a probe that fails for another reason is a FAIL, not a skip" \
+  "BW_RESTRICT=1 BW_PROBE_OK=0 BW_ERR='$bw_other' says '^FAIL: bubblewrap starts a sandbox' bw_skip && ! BW_RESTRICT=1 BW_PROBE_OK=0 BW_ERR='$bw_other' says '^  skipped' bw_skip"
+check "a failed probe with the restriction off is a FAIL without naming AppArmor" \
+  "BW_RESTRICT=0 BW_PROBE_OK=0 BW_ERR='$bw_denied' says '^FAIL: bubblewrap starts a sandbox' bw_skip && ! BW_RESTRICT=0 BW_PROBE_OK=0 BW_ERR='$bw_denied' says 'AppArmor' bw_skip"
 fi
 if lane_wants doctorwin; then
 section "doctor and setup.sh in Git Bash on Windows (spec 055)"
@@ -6035,6 +6144,17 @@ mode=${FAKE_WORKER_MODE:-ok}
 if [ "$mode" = ocservice ]; then
   perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$0" serve --service </dev/null >/dev/null 2>&1 &
   printf '%s\n' "$!" > "$FAKE_WORKER_PROMPT.ocservice"
+  # The real service is up when the worker's call returns. Here the background
+  # process is still perl, with another command line, until its exec has run;
+  # a delegate run that ends in that moment cannot see it as a service. Wait
+  # for the real condition, the command line the guard matches, with a deadline.
+  oc_svc_pid=$!
+  oc_svc_deadline=$((SECONDS + 30))
+  while [ "$SECONDS" -lt "$oc_svc_deadline" ]; do
+    oc_svc_args=$(ps -ww -o args= -p "$oc_svc_pid" 2>/dev/null) || break
+    case "$oc_svc_args" in *"serve --service"*) break ;; esac
+    sleep 0.05
+  done
   perl -MPOSIX -e 'POSIX::setsid(); sleep 600' opencode serve --service </dev/null >/dev/null 2>&1 &
   printf '%s\n' "$!" > "$FAKE_WORKER_PROMPT.ocdecoy"
   mode=ok
@@ -7671,6 +7791,8 @@ check "the preamble opencode receives says never begin a command with a variable
   "grep -Fq 'Never begin a command with a variable assignment; put multi-step logic in a recipe or a test file.' \"\$dprompt\""
 check "the preamble opencode receives says a worker closes what it opens" \
   "grep -Fq 'A worker closes what it opens: a test or recipe that boots a simulator, emulator, browser or app shuts it on exit (a trap) unless it was already running, and a CPU-load helper (yes, stress) is stopped by its PID in the same command.' \"\$dprompt\""
+check "the preamble opencode receives carries the timing warning, the default-branch comparison and the reporting instruction" \
+  "grep -Fq 'may be background scheduling, not your change: macOS can run workers under taskpolicy -b, which wakes sleeps late.' \"\$dprompt\" && grep -Fq 'run that test once on the default branch under the same conditions and compare; if it fails there too it is not your change.' \"\$dprompt\" && grep -Fq 'Name the test and the comparison in the report.' \"\$dprompt\""
 check "the config the fake receives denies the grok list and the shell wrappers, turns autoupdate off, and blocks web fetch and outside paths" \
   "oc_config_ok && [ \"\$(cat \"\$dprompt.projectdisable\")\" = 1 ]"
 check "the default ladder is the two opencode-go models and does not name kimi-k3 (n-061941)" \
@@ -8010,7 +8132,7 @@ if [ "$sbx_tool" = none ]; then
   d_out=$(env -u DELEGATE_SANDBOX HOME="$dhome" PATH="$dbin:$PATH" WORKER=opencode just -f "$root/Justfile" -d "$dproj" delegate "x" 2>&1) && d_rc=0 || d_rc=$?
   check "with no sandbox tool, opencode refuses instead of running unsandboxed" \
     "[ \$d_rc -ne 0 ] && grep -q 'has no operating-system sandbox' <<<\"\$d_out\" && [ -z \"\$(git -C \"\$dproj\" branch --list 'delegate/*')\" ]"
-else
+elif ! skip_bwrap_checks; then
   sbxhome="$tmp/sbx-home"
   sbxbin="$tmp/sbx-bin"
   rm -rf "$sbxhome" "$sbxbin"
@@ -8301,7 +8423,7 @@ install_audit_standin
 scc_tool=$(just -f "$root/Justfile" _sandbox tool)
 if [ "$scc_tool" = none ]; then
   echo "  skipped: the sandbox checks need macOS sandbox-exec or Linux bubblewrap, and this machine has neither"
-else
+elif ! skip_bwrap_checks; then
   scc="$tmp/scc"; scc_home="$scc/home"; scc_bin="$scc/bin"
   rm -rf "$scc"; mkdir -p "$scc_home" "$scc_bin"
   printf '[ai-backbone]\n\tbuild-cap = off\n' > "$scc_home/.gitconfig"
@@ -8478,7 +8600,7 @@ rm -f "$sl_home/.bashrc"
 # The kernel's sandbox lets a worker's build take a slot it can read but not write.
 if [ "$(just -f "$root/Justfile" _sandbox tool)" = none ]; then
   echo "  skipped: the sandbox check needs macOS sandbox-exec or Linux bubblewrap"
-else
+elif ! skip_bwrap_checks; then
   sl_new boxed
   sl_env env -u DELEGATE_SANDBOX -u SL_OUT WORKER=opencode just -f "$root/Justfile" -d "$sl_home/boxed" delegate "BUILD boxed" > "$sl/boxed.out" 2>&1; sl_rc=$?
   out=$(cat "$sl/boxed.out")
@@ -9922,7 +10044,7 @@ check "a search that hangs is given up within the second, silently" "[ $rc -eq 0
 check "the hook is off until a project turns it on" "! grep -q recall '$root/.claude/settings.json'"
 
 # The map follows a save and an accept. graphify is a stand-in that records.
-rcm="$tmp/recall-map"; rm -rf "$rcm" "$tmp/recall-bin"; mkdir -p "$rcm/graphify-out" "$tmp/recall-bin"
+rcm="$tmp/recall-map"; rm -rf "$rcm" "$tmp/recall-map-wt" "$tmp/recall-bin"; mkdir -p "$rcm/graphify-out" "$tmp/recall-bin"
 printf '#!/bin/sh\necho "$PWD $*" >> "%s"\n' "$tmp/recall-calls" > "$tmp/recall-bin/graphify"; chmod +x "$tmp/recall-bin/graphify"
 git -C "$rcm" init -qb main
 git -C "$rcm" config user.email map@example.com; git -C "$rcm" config user.name "Map Test"; git -C "$rcm" config commit.gpgsign false
@@ -9945,6 +10067,10 @@ git -C "$rcm" checkout -qb delegate/map; printf 'x = 3\n' > "$rcm/src.py"; git -
 check "an accept that changed code redraws the map" "rm_just delegate-accept delegate/map && rm_drawn"
 rm -f "$rcm/graphify-out/graph.json"; : > "$tmp/recall-calls"
 check "a repository with no map is left alone" "rm_just _map-after '$rcm' && sleep 1 && [ ! -s '$tmp/recall-calls' ]"
+git -C "$rcm" worktree add -q "$tmp/recall-map-wt" -b map/wt main
+: > "$tmp/recall-calls"
+check "a linked worktree draws no map and gets no graphify-out/ (n-850bfc)" "rm_just _map-refresh '$tmp/recall-map-wt' wait && [ ! -e '$tmp/recall-map-wt/graphify-out' ] && [ ! -s '$tmp/recall-calls' ]"
+check "so git worktree remove succeeds" "git -C '$rcm' worktree remove '$tmp/recall-map-wt'"
 cd "$root" || exit 1
 
 fi
