@@ -978,7 +978,20 @@ for i in $(seq 1 12); do
   cap_pids="$cap_pids $!"
 done
 for cap_pid in $cap_pids; do suite_wait "$cap_pid" 60; done
-check "twelve agents started in one breath: eight pass and four are refused" "[ \$(grep -l deny '$hk'/p*.out | wc -l | tr -d ' ') -eq 4 ] && [ \$(wc -l < '$hk/ai-backbone-agents/s12/started' | tr -d ' ') -eq 8 ]"
+# On a miss it says what happened (how many were refused, how many counted, each
+# call's own output, what the lock left), because this check failed once in
+# about two hundred CI runs and the bare FAIL line held nothing to find the cause by.
+cap_twelve_ok() {
+  local denied started f
+  denied=$(grep -l deny "$hk"/p*.out | wc -l | tr -d ' ')
+  started=$(wc -l < "$hk/ai-backbone-agents/s12/started" | tr -d ' ')
+  [ "$denied" -eq 4 ] && [ "$started" -eq 8 ] && return 0
+  echo "refused $denied (want 4), counted $started (want 8)"
+  for f in "$hk"/p*.out; do printf '%s: %s\n' "${f##*/}" "$(cut -c1-110 "$f" | head -2 | tr '\n' ' ')"; done
+  ls -A "$hk/ai-backbone-agents/s12"
+  return 1
+}
+check "twelve agents started in one breath: eight pass and four are refused" "cap_twelve_ok"
 echo 4 > "$hk/ai-backbone-agents/today-cap"
 for i in 1 2 3 4; do hcall s13 Agent q$i >/dev/null; done
 check "the day's number holds in the hook, under the machine's setting" "says 'the cap is 4' hcall s13 Agent q5"
