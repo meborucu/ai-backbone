@@ -13,6 +13,8 @@ made one commit again.
 
 ## [Unreleased]
 
+**The self-test's backlog-hub checks no longer write into the checkout they run from.** When the hub fixture clone was missing (a failed setup on Windows), `AI_BACKBONE` named nothing and the recipe under test fell back to the real checkout, so a test note landed in the real `docs/backlog.md`. The `online` helper now refuses to run without the fixture clone, and the checks fail instead.
+
 **`just session-start` prints a project's own freshness lines (issue #5).** A recipe named `freshness-extra` in the project's `Justfile` runs (ten seconds at most, then the whole recipe and everything it started is stopped) and its output lands inside the FRESHNESS block; its `Behind:` line is the first job even when the built-in block said none; a failing or slow one is one line, no temporary file means it is skipped with one warning, and no recipe means nothing changes. The self-test checks all four cases.
 
 **`just session-start` and the recipes that call `just` again work when `MSYS_NO_PATHCONV=1` is set (Windows, Git Bash).** Claude Code sets that variable, so the `--working-directory "$PWD"` these recipes passed to the native `just` stayed `/c/Users/...`, and `just` died with `could not run \`cygpath\` executable: ... (os error 267)`. They now pass `pwd -W` (a `C:/...` path; plain `pwd` where that is not available). Two checks in the session section of `self-test.sh` cover it.
