@@ -399,13 +399,27 @@ wslbin="$tmp/wslbin"; mkdir -p "$wslbin" "$tmp/wslwork"
 printf '#!/bin/sh\necho MINGW64_NT-10.0.26300\n' > "$wslbin/uname"; chmod +x "$wslbin/uname"
 wsl_refused() {
   local r out rc
-  for r in delegate delegate-accept delegate-drop fleet fleet-install fleet-uninstall fleet-watch secrets-to-keystore secrets-to-brain vault-sweep vault-sweep-install vault-sweep-remove; do
+  for r in delegate delegate-accept delegate-drop fleet fleet-watch secrets-to-keystore secrets-to-brain vault-sweep vault-sweep-install vault-sweep-remove; do
     out=$(cd "$tmp/wslwork" && PATH="$wslbin:$PATH" just -f "$root/Justfile" -d "$tmp/wslwork" "$r" 2>&1); rc=$?
     [ "$rc" -eq 2 ] && grep -q "just $r needs WSL2 on Windows" <<<"$out" || { echo "$r: rc=$rc $out"; return 1; }
   done
   [ -z "$(ls -A "$tmp/wslwork")" ]
 }
 check "on Windows a recipe outside the daily set says it needs WSL2, exits 2 and changes nothing" "wsl_refused"
+# fleet-install and fleet-uninstall run on Git Bash through Task Scheduler (issue #28):
+# the guard lets them through. They may stop later (no schtasks here); only the guard is checked.
+wsl_let_through() {
+  local r out
+  for r in fleet-install fleet-uninstall; do
+    out=$(cd "$tmp/wslwork" && HOME="$tmp/wslhome" FLEET_HOME="$tmp/wslfleet" PATH="$wslbin:$PATH" just -f "$root/Justfile" -d "$tmp/wslwork" "$r" 2>&1)
+    ! grep -q "needs WSL2" <<<"$out" || { echo "$r: $out"; return 1; }
+  done
+}
+mkdir -p "$tmp/wslhome" "$tmp/wslfleet"
+# Stand-ins so this check never reaches a real Task Scheduler: on a Windows machine schtasks
+# is on PATH, and fleet-install would otherwise create (and uninstall delete) real tasks.
+for f in schtasks iconv; do printf '#!/bin/sh\necho "%s $*" >> "%s/wsl-stub.log"; exit 1\n' "$f" "$tmp" > "$wslbin/$f"; chmod +x "$wslbin/$f"; done
+check "on Windows fleet-install and fleet-uninstall are not stopped by the WSL2 guard" "wsl_let_through"
 mkdir -p "$tmp/linbin"; printf '#!/bin/sh
 echo Linux
 ' > "$tmp/linbin/uname"; chmod +x "$tmp/linbin/uname"
