@@ -186,3 +186,4 @@ project's name: the backbone is public and knows no project (spec 024). A
 - [ ] 2026-12-17, n-c90b8e: just _no-project-names (pre-commit): refuses a conflict-resolving merge of cloud into a PR branch for lines that come from cloud itself; check only lines new relative to both parents
 - [ ] 2026-12-17, n-31249c: CHANGELOG.md: every merge to cloud adds a line at the same spot, so each merge turns every open contributor PR into a CHANGELOG-only conflict (17.12: #80 → 8 PRs). Consider changelog fragments (changes/<pr>.md) collected at release.
 - [ ] 2026-12-18, n-673272: just save: again said 'nothing new to save' on main with src/fleet/fresh.sh modified and two new untracked files (18.12 18.0x); same as n-d2dcc1
+- [ ] 2026-12-19, n-4d5ac9: self-test 'the opencode service a delegate run started is stopped by its PID' (n-1e9903) still flaked on ubuntu after #87 merged (PR #74 run on 798adf1, 19.12 03.05): the stand-in wait is not the whole race
