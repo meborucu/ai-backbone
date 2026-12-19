@@ -1491,8 +1491,8 @@ def apply_add(plan, fresh):
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(project), str(destination))
         source_project = destination
-        if plan["never_push"] and plan["origin"]:
-            git(destination, "remote", "remove", "origin")
+    if source_project == destination and plan["never_push"] and plan["origin"]:
+        git(destination, "remote", "remove", "origin")
     print("2/4: repository, shell files and local memory in the new place")
     copy_shell_files(plan, source_project)
     copy_untracked_files(plan, source_project, inventory)
