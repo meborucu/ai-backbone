@@ -255,7 +255,7 @@ ci-init lang="":
     src=""
     if [ -n "$(just _is-backbone)" ]; then src="$root"; else src=$(just _backbone 2>/dev/null) || true; fi
     if [ "$code" != "." ]; then cd "$code"; fi
-    export JUST_JUSTFILE="$root/Justfile" JUST_WORKING_DIRECTORY="$root"
+    export JUST_JUSTFILE="$(cygpath -m "$root/Justfile" 2>/dev/null || printf %s "$root/Justfile")" JUST_WORKING_DIRECTORY="$(cygpath -m "$root" 2>/dev/null || printf %s "$root")"
     # `just ci-init image`: not a language but the delivery after the checks
     # (spec 026). A recipe of its own would have been the 41st a new project
     # lists; it is a kind of check written once, like the others here.
@@ -5134,14 +5134,15 @@ fleet *args: (_requires-wsl "fleet")
 
 # The fleet's timers (spec 050): the dispatcher and the system monitor every
 # minute and the quota governor every five, for this user, as launchd agents in
-# ~/Library/LaunchAgents on macOS or systemd user services and timers in
-# ~/.config/systemd/user on Linux. Running it again rewrites only
+# ~/Library/LaunchAgents on macOS, systemd user services and timers in
+# ~/.config/systemd/user on Linux, or Task Scheduler tasks on Windows (Git Bash,
+# issue #28) whose scripts sit in the fleet's state. Running it again rewrites only
 # what changed. It prints each file it wrote and where the logs go; the list
 # of files is kept in the fleet's state, for fleet-uninstall.
-# The fleet's timers: dispatcher and monitor every minute, quota governor every 5 (launchd or systemd) · just fleet-install
+# The fleet's timers: dispatcher and monitor every minute, quota governor every 5 (launchd, systemd or Task Scheduler) · just fleet-install
 [group('session')]
 [no-exit-message]
-fleet-install: (_requires-wsl "fleet-install")
+fleet-install:
     #!/usr/bin/env bash
     set -uo pipefail
     export FLEET_CONF="${FLEET_CONF:-$PWD/.ai-backbone/fleet.conf}"
@@ -5152,7 +5153,7 @@ fleet-install: (_requires-wsl "fleet-install")
 # Removes the fleet's timers, exactly what fleet-install wrote · just fleet-uninstall
 [group('session')]
 [no-exit-message]
-fleet-uninstall: (_requires-wsl "fleet-uninstall")
+fleet-uninstall:
     #!/usr/bin/env bash
     set -uo pipefail
     exec bash .ai-backbone/fleet.sh uninstall
@@ -7017,7 +7018,7 @@ ci run="":
     code=$(just _code-dir)
     if [ "$code" != "." ]; then
       cd "$code"
-      export JUST_JUSTFILE="$root/Justfile" JUST_WORKING_DIRECTORY="$PWD"
+      export JUST_JUSTFILE="$(cygpath -m "$root/Justfile" 2>/dev/null || printf %s "$root/Justfile")" JUST_WORKING_DIRECTORY="$(cygpath -m "$PWD" 2>/dev/null || printf %s "$PWD")"
     fi
     if [ -z "$(just _is-repo)" ]; then echo "No git repo yet. Run: git init"; exit 0; fi
     if [ -z "$1" ] && ! compgen -G '.github/workflows/*.y*ml' >/dev/null; then
@@ -7243,7 +7244,7 @@ _map-if-stale:
     root=$PWD
     code=$(just _code-dir)
     if [ "$code" != "." ]; then cd "$code"; fi
-    export JUST_JUSTFILE="$root/Justfile" JUST_WORKING_DIRECTORY="$PWD"
+    export JUST_JUSTFILE="$(cygpath -m "$root/Justfile" 2>/dev/null || printf %s "$root/Justfile")" JUST_WORKING_DIRECTORY="$(cygpath -m "$PWD" 2>/dev/null || printf %s "$PWD")"
     map=graphify-out/GRAPH_REPORT.md
     if [ ! -f "$map" ]; then exit 0; fi
     git rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0
@@ -7377,7 +7378,7 @@ update-map:
         grep -qxF '/graphify-out/' "$excl" 2>/dev/null || printf '/graphify-out/\n' >> "$excl"
       fi
     fi
-    export JUST_JUSTFILE="$root/Justfile" JUST_WORKING_DIRECTORY="$PWD"
+    export JUST_JUSTFILE="$(cygpath -m "$root/Justfile" 2>/dev/null || printf %s "$root/Justfile")" JUST_WORKING_DIRECTORY="$(cygpath -m "$PWD" 2>/dev/null || printf %s "$PWD")"
     if [ -z "$(just _has-code)" ]; then
       echo "No program code here yet. Nothing to map."
       echo "(The map is drawn from code. A site of HTML and CSS, or SQL files alone, never gets one.)"

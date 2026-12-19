@@ -40,6 +40,11 @@ unset WORKER WORKER_BIN WORKER_LADDER DELEGATE_BASE DELEGATE_IDLE DELEGATE_TIMEO
 unset AI_BACKBONE_GROUP_NAME AI_BACKBONE_GROUP_ROOT AI_BACKBONE_GROUP_PY AI_BACKBONE_GROUP_ACCEPT AI_BACKBONE_FORK_NAME AI_BACKBONE_FORK_WORKER
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
 tmp=$(mktemp -d)
+# Git Bash turns /tmp/... into C:\Users\...\Temp\... for the native just and git it starts,
+# unless MSYS_NO_PATHCONV=1 (Claude Code sets it) switches that off. Every fixture below
+# hands them POSIX paths and PATH entries, so the conversion is put back for this run.
+# Elsewhere the variable is not set and nothing changes.
+unset MSYS_NO_PATHCONV
 trap 'rm -rf "$tmp"' EXIT
 # prek writes a lock and a log under its home, and refuses to run when it cannot.
 # A sandbox that forbids ~/.cache/prek then fails every hook install and every
@@ -143,7 +148,10 @@ fileurl() { local p=$1; case "$p" in /*) printf 'file://%s' "$p" ;; *) printf 'f
 gitbin=$(dirname "$(command -v git)")
 # Where a request goes that must leave nothing: a port nobody listens on.
 dead=http://127.0.0.1:9
-printf '[include]\n\tpath = %s\n\tpath = %s\n' "$HOME/.gitconfig" "${XDG_CONFIG_HOME:-$HOME/.config}/git/config" > "$GIT_CONFIG_GLOBAL"
+# git itself reads this file, so the include paths are native ones too.
+homen=$HOME; xdgn=${XDG_CONFIG_HOME:-$HOME/.config}
+if command -v cygpath >/dev/null 2>&1; then homen=$(cygpath -m "$homen"); xdgn=$(cygpath -m "$xdgn"); fi
+printf '[include]\n\tpath = %s\n\tpath = %s\n' "$homen/.gitconfig" "$xdgn/git/config" > "$GIT_CONFIG_GLOBAL"
 # The include also brings this machine's own caps for heavy work (spec 026), and
 # a Mac that set them saw _heavy's checks fail. Read after the include, the empty
 # values win; a check that wants a cap gives it itself. Trimming build output
@@ -391,13 +399,27 @@ wslbin="$tmp/wslbin"; mkdir -p "$wslbin" "$tmp/wslwork"
 printf '#!/bin/sh\necho MINGW64_NT-10.0.26300\n' > "$wslbin/uname"; chmod +x "$wslbin/uname"
 wsl_refused() {
   local r out rc
-  for r in delegate delegate-accept delegate-drop fleet fleet-install fleet-uninstall fleet-watch secrets-to-keystore secrets-to-brain vault-sweep vault-sweep-install vault-sweep-remove; do
+  for r in delegate delegate-accept delegate-drop fleet fleet-watch secrets-to-keystore secrets-to-brain vault-sweep vault-sweep-install vault-sweep-remove; do
     out=$(cd "$tmp/wslwork" && PATH="$wslbin:$PATH" just -f "$root/Justfile" -d "$tmp/wslwork" "$r" 2>&1); rc=$?
     [ "$rc" -eq 2 ] && grep -q "just $r needs WSL2 on Windows" <<<"$out" || { echo "$r: rc=$rc $out"; return 1; }
   done
   [ -z "$(ls -A "$tmp/wslwork")" ]
 }
 check "on Windows a recipe outside the daily set says it needs WSL2, exits 2 and changes nothing" "wsl_refused"
+# fleet-install and fleet-uninstall run on Git Bash through Task Scheduler (issue #28):
+# the guard lets them through. They may stop later (no schtasks here); only the guard is checked.
+wsl_let_through() {
+  local r out
+  for r in fleet-install fleet-uninstall; do
+    out=$(cd "$tmp/wslwork" && HOME="$tmp/wslhome" FLEET_HOME="$tmp/wslfleet" PATH="$wslbin:$PATH" just -f "$root/Justfile" -d "$tmp/wslwork" "$r" 2>&1)
+    ! grep -q "needs WSL2" <<<"$out" || { echo "$r: $out"; return 1; }
+  done
+}
+mkdir -p "$tmp/wslhome" "$tmp/wslfleet"
+# Stand-ins so this check never reaches a real Task Scheduler: on a Windows machine schtasks
+# is on PATH, and fleet-install would otherwise create (and uninstall delete) real tasks.
+for f in schtasks iconv; do printf '#!/bin/sh\necho "%s $*" >> "%s/wsl-stub.log"; exit 1\n' "$f" "$tmp" > "$wslbin/$f"; chmod +x "$wslbin/$f"; done
+check "on Windows fleet-install and fleet-uninstall are not stopped by the WSL2 guard" "wsl_let_through"
 mkdir -p "$tmp/linbin"; printf '#!/bin/sh
 echo Linux
 ' > "$tmp/linbin/uname"; chmod +x "$tmp/linbin/uname"
