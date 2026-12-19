@@ -7326,6 +7326,10 @@ _map-refresh repo mode="":
     command -v graphify >/dev/null 2>&1 || exit 0
     cd "$1" 2>/dev/null || exit 0
     git rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0
+    # n-850bfc: a linked worktree (git-dir differs from git-common-dir) draws no
+    # map. The folder it left behind made `git worktree remove` fail with
+    # "Directory not empty"; the main checkout's map is the one agents read.
+    [ "$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)" = "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ] || exit 0
     out=graphify-out
     mkdir -p "$out" || exit 0
     # A project whose .gitignore already ignores the graph gets no line: with
