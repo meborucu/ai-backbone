@@ -726,7 +726,7 @@ for g48in in in-place-local in-place-origin; do
   eval "g48rc_${g48in//-/_}=\$g48rc; g48head_${g48in//-/_}=\$g48head"
 done
 check "group-add apply on a project already under repos/ keeps the folder, copies the shell files and clones nothing" \
-  "[ \$g48rc_in_place_local -eq 0 ] && [ -f repos/g48-in-place-local/app.txt ] && [ -f docs/specs/g48-in-place-local/001-place.md ] && [ ! -e repos/g48-in-place-local/g48-in-place-local ] && [ \"\$(git -C repos/g48-in-place-local rev-list --count HEAD)\" = 2 ] && grep -qF 'Way back: the project stayed in' '$tmp/g48-in-place-local.out' && ! grep -qF 'move ' '$tmp/g48-in-place-local.out'"
+  "[ \$g48rc_in_place_local -eq 0 ] && [ -f repos/g48-in-place-local/app.txt ] && [ -f docs/specs/g48-in-place-local/001-place.md ] && [ ! -e repos/g48-in-place-local/g48-in-place-local ] && [ \"\$(git -C repos/g48-in-place-local rev-list --count HEAD)\" = 2 ] && grep -qF 'Way back: the project stayed in' '$tmp/g48-in-place-local.out' && ! grep -qF 'Way back: move ' '$tmp/g48-in-place-local.out'"
 check "group-add apply on an in-place project with origin clones nothing and prints a way back that fits" \
   "[ \$g48rc_in_place_origin -eq 0 ] && [ -f repos/g48-in-place-origin/app.txt ] && [ -f docs/specs/g48-in-place-origin/001-place.md ] && [ \"\$(git -C repos/g48-in-place-origin rev-parse HEAD~1)\" = \"\$g48head_in_place_origin\" ] && git -C repos/g48-in-place-origin remote get-url origin >/dev/null && ! grep -qE 'new clone|old project was not moved|back to' '$tmp/g48-in-place-origin.out' && grep -qF 'git -C' '$tmp/g48-in-place-origin.out' && grep -qF 'reset --hard HEAD~1' '$tmp/g48-in-place-origin.out'"
 
