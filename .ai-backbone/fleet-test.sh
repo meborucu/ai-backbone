@@ -1002,6 +1002,15 @@ check "a system with neither scheduler is refused with a line saying why" "! fli
 check "Git Bash on Windows is told it needs WSL2, with exit 2 and nothing written" "! fli '$fl_lh' MINGW64_NT-10.0 install > /dev/null 2>&1 && says 'fleet-install: needs WSL2 on Windows' fli '$fl_lh' MINGW64_NT-10.0 install && [ \"\$(fli '$fl_lh' MINGW64_NT-10.0 install >/dev/null 2>&1; echo \$?)\" = 2 ]"
 
 # A timer runs the installed copy; after a backbone update its pass installs the project's.
+# k23: Claude Code sets MSYS_NO_PATHCONV=1, so a bare /c/... would reach the native just
+# unconverted (os error 267). native_path, taken out of fleet.sh, must answer a folder and a
+# file of it as drive paths where bash has pwd -W (Git Bash), and unchanged elsewhere.
+eval "$(sed -n '/^native_path() {/,/^}/p' "$fleet_sh")"
+fl_nd=$(native_path "$fl"); fl_nf=$(native_path "$fl/fleet.conf"); fl_want=$(cd "$fl" && { pwd -W 2>/dev/null || pwd; })
+check "native_path gives a folder and a file of it the path a native program opens (pwd -W)" \
+  "[ '$fl_nd' = '$fl_want' ] && [ '$fl_nf' = '$fl_want/fleet.conf' ] && [ \"\$(native_path '$fl/no-such-folder/x')\" = '$fl/no-such-folder/x' ]"
+check "no just call in fleet.sh gets a folder or justfile that did not pass native_path" "! grep -nE -e 'just --justfile \"\\\$core\"' -e '--working-directory \"\\\$[a-z0-9]+\"' '$fleet_sh'"
+
 mkdir -p "$fl/upd/bin"; printf '# an older copy\n' | cat "$fleet_sh" - > "$fl/upd/bin/fleet.sh"
 env FLEET_HOME="$fl/upd" FLEET_CONF="$fl/fleet.conf" FLEET_SRC="$fleet_sh" FLEET_QUIET=1 FL="$fl" PATH="$fl/devbin:$PATH" bash "$fl/upd/bin/fleet.sh" dispatch > /dev/null 2>&1
 check "a timer's pass brings the copy the lanes run up to date with the project's" "cmp -s '$fl/upd/bin/fleet.sh' '$fleet_sh'"

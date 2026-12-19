@@ -477,6 +477,16 @@ backbone_just() {  # the core.just that holds _sccache-stable: beside this scrip
   done
   return 1
 }
+# A folder or file as a native program (just, on Windows) must be given it. Claude Code sets
+# MSYS_NO_PATHCONV=1 there, so a bare /c/... reaches the native just unconverted and its cygpath
+# call dies with os error 267. The same idiom as core.just: pwd -W is C:/..., plain pwd where
+# there is no -W. Paths only bash and git read stay as they are.
+native_path() {
+  local d b
+  if [ -d "$1" ]; then (cd "$1" && { pwd -W 2>/dev/null || pwd; }) || printf '%s' "$1"; return; fi
+  d=$(dirname "$1"); b=$(basename "$1")
+  if [ -d "$d" ]; then printf '%s/%s' "$(cd "$d" && { pwd -W 2>/dev/null || pwd; })" "$b"; else printf '%s' "$1"; fi
+}
 # Under a machine-wide lock per port: the repository lock does not cover another
 # repository's gate, which may build through the same server right now. Only a broken
 # server is stopped: one whose temp folder is gone fails every compile sent to it, and one
@@ -502,7 +512,7 @@ sccache_fresh() {  # worktree
     fi
     if ! core=$(backbone_just); then
       event "SCCACHE-RESTART: $port $why; stopped, and no core.just with _sccache-stable was found to start it"
-    elif just --justfile "$core" --working-directory "$1" _sccache-stable "$port" > /dev/null 2>&1; then
+    elif just --justfile "$(native_path "$core")" --working-directory "$(native_path "$1")" _sccache-stable "$port" > /dev/null 2>&1; then
       event "SCCACHE-RESTART: $port $why; started again with TMPDIR=$SCCACHE_STABLE_SAID"
     else
       event "SCCACHE-RESTART: $port $why; started again with TMPDIR=$SCCACHE_STABLE_SAID, and it still does not answer"
@@ -748,7 +758,7 @@ push_main() {
 gate_run() {
   local rc st="" l hit slots="" core
   # A gate's cargo waits for a build slot, as a worker's does (n-1891bb).
-  core=$(backbone_just) && slots=$(DELEGATE_BUILD_CAP=$BUILD_CAP just --justfile "$core" --working-directory "$wt" _build-slot 2>/dev/null) || slots=""
+  core=$(backbone_just) && slots=$(DELEGATE_BUILD_CAP=$BUILD_CAP just --justfile "$(native_path "$core")" --working-directory "$(native_path "$wt")" _build-slot 2>/dev/null) || slots=""
   [ -n "$slots" ] || say "GATE: no build slots here (no core.just with _build-slot); its cargo is not counted"
   [ -n "${REF_WATCH:-}" ] && st=$(mktemp "${TMPDIR:-/tmp}/fleet-ref.XXXXXX")
   ( cd "$wt" && ports_export && export DELEGATE_BUILD_CAP="$BUILD_CAP" PATH="${slots:+$slots:}$PATH" && AI_BACKBONE_FLEET_JOB=$job "${GUARD[@]}" bash -c "$gate" ) > "$LOG_DIR/$job.gate" 2>&1 < /dev/null; rc=$?
@@ -930,7 +940,7 @@ map_after() {  # main's commit before the accept
   local core mwt
   mwt=$(main_worktree)
   [ -n "$mwt" ] && core=$(backbone_just) || return 0
-  just --justfile "$core" --working-directory "$mwt" _map-after "$mwt" "$1" >/dev/null 2>&1 || true
+  just --justfile "$(native_path "$core")" --working-directory "$(native_path "$mwt")" _map-after "$mwt" "$1" >/dev/null 2>&1 || true
 }
 accept_loop() {
   local br=$1 try sha old
@@ -1433,7 +1443,7 @@ claude_usage() {
   # Git Bash on Windows turns a lone /usage into a path, and the call becomes
   # a paid prompt that refreshes nothing; MSYS_NO_PATHCONV keeps it a command.
   (cd "${TMPDIR:-/tmp}" 2> /dev/null || cd /; MSYS_NO_PATHCONV=1 claude -p /usage > /dev/null 2>&1 < /dev/null) || true
-  python3 - "${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json" "${FLEET_NOW:-}" <<'PY'
+  python3 - "$(native_path "${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json")" "${FLEET_NOW:-}" <<'PY'
 import json
 import sys
 import time
@@ -1497,7 +1507,7 @@ govern_pool() {
   elif ! command -v python3 > /dev/null 2>&1; then out=$(printf 'state=UNREAD\nreason=python3 is missing')
   else
     # shellcheck disable=SC2046
-    out=$(gov_forecast $(gov_conf_args "$pool") usage="$q/$pool.json" hist="$q/$pool.hist" prev="$st" running="$run" now="${FLEET_NOW:-}" 2>&1) \
+    out=$(gov_forecast $(gov_conf_args "$pool") usage="$(native_path "$q/$pool.json")" hist="$(native_path "$q/$pool.hist")" prev="$(native_path "$st")" running="$run" now="${FLEET_NOW:-}" 2>&1) \
       || out=$(printf 'state=UNREAD\nreason=the forecast failed: %s' "$(printf '%s' "$out" | tail -1)")
   fi
   { printf '%s\n' "$out"; echo "at=$(date +%s)"; } > "$st.new" && mv -f "$st.new" "$st"
@@ -1517,7 +1527,7 @@ govern_pool() {
 # asks python3 alone, as it always did. Nothing printed, exit 1, when the answer does not run.
 fleet_py() {
   local core py
-  core=$(backbone_just) && py=$(just --justfile "$core" _py 2> /dev/null) || py=$(command -v python3 2> /dev/null) || return 1
+  core=$(backbone_just) && py=$(just --justfile "$(native_path "$core")" _py 2> /dev/null) || py=$(command -v python3 2> /dev/null) || return 1
   "$py" -c 'import sys' > /dev/null 2>&1 || return 1
   printf '%s
 ' "$py"
@@ -2205,7 +2215,7 @@ panel() {
   local data py=${PANEL_PY:-$(fleet_py || echo python3)} rc
   data=$(mktemp "${TMPDIR:-/tmp}/fleet-panel.XXXXXX") || exit 1
   if [ -n "${FLEET_CONF:-}" ] && [ -f "$FLEET_CONF" ]; then ( load_conf; panel_data ) > "$data" 2> /dev/null; fi
-  "$py" - "$data" "$@" <<'PY'
+  "$py" - "$(native_path "$data")" "$@" <<'PY'
 import datetime as dt
 import glob
 import json
