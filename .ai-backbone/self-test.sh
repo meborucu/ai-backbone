@@ -10034,7 +10034,7 @@ check "a search that hangs is given up within the second, silently" "[ $rc -eq 0
 check "the hook is off until a project turns it on" "! grep -q recall '$root/.claude/settings.json'"
 
 # The map follows a save and an accept. graphify is a stand-in that records.
-rcm="$tmp/recall-map"; rm -rf "$rcm" "$tmp/recall-bin"; mkdir -p "$rcm/graphify-out" "$tmp/recall-bin"
+rcm="$tmp/recall-map"; rm -rf "$rcm" "$tmp/recall-map-wt" "$tmp/recall-bin"; mkdir -p "$rcm/graphify-out" "$tmp/recall-bin"
 printf '#!/bin/sh\necho "$PWD $*" >> "%s"\n' "$tmp/recall-calls" > "$tmp/recall-bin/graphify"; chmod +x "$tmp/recall-bin/graphify"
 git -C "$rcm" init -qb main
 git -C "$rcm" config user.email map@example.com; git -C "$rcm" config user.name "Map Test"; git -C "$rcm" config commit.gpgsign false
@@ -10057,6 +10057,10 @@ git -C "$rcm" checkout -qb delegate/map; printf 'x = 3\n' > "$rcm/src.py"; git -
 check "an accept that changed code redraws the map" "rm_just delegate-accept delegate/map && rm_drawn"
 rm -f "$rcm/graphify-out/graph.json"; : > "$tmp/recall-calls"
 check "a repository with no map is left alone" "rm_just _map-after '$rcm' && sleep 1 && [ ! -s '$tmp/recall-calls' ]"
+git -C "$rcm" worktree add -q "$tmp/recall-map-wt" -b map/wt main
+: > "$tmp/recall-calls"
+check "a linked worktree draws no map and gets no graphify-out/ (n-850bfc)" "rm_just _map-refresh '$tmp/recall-map-wt' wait && [ ! -e '$tmp/recall-map-wt/graphify-out' ] && [ ! -s '$tmp/recall-calls' ]"
+check "so git worktree remove succeeds" "git -C '$rcm' worktree remove '$tmp/recall-map-wt'"
 cd "$root" || exit 1
 
 fi
