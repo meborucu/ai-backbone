@@ -1168,13 +1168,21 @@ tools-update:
     set -uo pipefail
     upgrade_uv_tool() {
       local package="$1" output
-      output=$(uv tool upgrade "$package" 2>&1)
+      output=$(uv tool upgrade "$package" ${pyarg[@]+"${pyarg[@]}"} 2>&1)
       # uv keeps exact install pins and tells us when to replace them.
       case "$output" in
-        *"installed with an exact version pin"*) uv tool install "${package}@latest" 2>&1 | tail -1 ;;
+        *"installed with an exact version pin"*) uv tool install "${package}@latest" ${pyarg[@]+"${pyarg[@]}"} 2>&1 | tail -1 ;;
         *) printf '%s\n' "$output" | tail -1 ;;
       esac
     }
+    # On native Windows a tool built on uv's own CPython can fail with "os error
+    # 448 ... untrusted mount point" (issue #60), so the tools are built on the
+    # system Python `_py` finds, in the Windows form uv reads. None found: as before.
+    pyarg=()
+    case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*)
+      py=$(UV_PYTHON_PREFERENCE=only-system just -f "{{justfile()}}" -d . _py 2>/dev/null || true)
+      case "$py" in /*|[A-Za-z]:*) if command -v cygpath >/dev/null 2>&1; then py=$(cygpath -w "$py"); fi; pyarg=(--python "$py") ;; esac ;;
+    esac
     if command -v uv >/dev/null 2>&1; then
       upgrade_uv_tool prek
       upgrade_uv_tool graphifyy

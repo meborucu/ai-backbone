@@ -597,6 +597,12 @@ printf '#!/bin/sh\ncase "$1 $2" in "tool list") cat "$UV_FAKE_LIST" ;; "tool upg
 printf 'rust-just v1.58.0\n- just\n' > "$tmp/list-linux"; printf 'prek v0.5.3\n- prek\n' > "$tmp/list-mac"
 check "tools-update moves a just that uv installed"   "says 'Upgraded rust-just' env UV_FAKE_LIST='$tmp/list-linux' PATH='$tmp/shim:/usr/bin:/bin' just -f '$root/Justfile' -d '$tmp/home' tools-update"
 check "and leaves a brew just alone"                  "! says 'rust-just' env UV_FAKE_LIST='$tmp/list-mac' PATH='$tmp/shim:/usr/bin:/bin' just -f '$root/Justfile' -d '$tmp/home' tools-update"
+# Issue #60: on Windows the tools are built on the system Python that _py finds.
+# A stand-in uname says which system this is; the stand-in uv prints what it was asked.
+for s in MINGW64_NT-10.0 Linux; do mkdir -p "$tmp/uname-$s"; printf '#!/bin/sh\necho %s\n' "$s" > "$tmp/uname-$s/uname"; chmod +x "$tmp/uname-$s/uname"; done
+mkdir -p "$tmp/uvlog"; printf '#!/bin/sh\ncase "$1 $2" in "tool list") cat "$UV_FAKE_LIST" ;; "tool upgrade") echo "uv $*" ;; esac\n' > "$tmp/uvlog/uv"; printf '#!/bin/sh\nexit 0\n' > "$tmp/uvlog/python3"; chmod +x "$tmp/uvlog/uv" "$tmp/uvlog/python3"
+check "on Windows tools-update builds the tools on the system Python (issue #60)" "says 'uv tool upgrade prek --python .*python3' env UV_FAKE_LIST='$tmp/list-mac' PATH='$tmp/uname-MINGW64_NT-10.0:$tmp/uvlog:$tmp/shim:/usr/bin:/bin' just -f '$root/Justfile' -d '$tmp/home' tools-update"
+check "and elsewhere names no Python"                 "says '^uv tool upgrade prek\$' env UV_FAKE_LIST='$tmp/list-mac' PATH='$tmp/uname-Linux:$tmp/uvlog:$tmp/shim:/usr/bin:/bin' just -f '$root/Justfile' -d '$tmp/home' tools-update"
 
 fi
 if lane_wants project; then
