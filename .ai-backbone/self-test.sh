@@ -602,6 +602,16 @@ EOF
 chmod +x "$tmp/sp-$s/uname" "$tmp/sp-$s/uv"; mkdir -p "$tmp/sp-home-$s"; HOME="$tmp/sp-home-$s" PATH="$tmp/sp-$s:$tmp/sys" UV_LOG="$tmp/sp-$s.log" "$posix_sh" "$root/.ai-backbone/setup.sh" -y >/dev/null 2>&1; done
 check "on Git Bash setup.sh builds prek and graphify on the system Python (issue #60)" "grep -qx 'tool install prek --python C:.Py.python.exe' '$tmp/sp-MINGW64_NT-10.0.log' && grep -qx 'tool install graphifyy --python C:.Py.python.exe' '$tmp/sp-MINGW64_NT-10.0.log'"
 check "and elsewhere names no Python"                  "grep -qx 'tool install prek' '$tmp/sp-Linux.log' && grep -qx 'tool install rust-just' '$tmp/sp-Linux.log' && ! grep -q -- '--python' '$tmp/sp-Linux.log'"
+# Cygwin is Windows too: winget installs what is missing there, as on Git Bash, and
+# astral's install.sh is not tried. No uv, just or gh on the PATH; curl logs if called.
+cy="$tmp/cyg"; mkdir -p "$cy" "$tmp/cyg-home"
+printf '#!/bin/sh\necho CYGWIN_NT-10.0-26100\n' > "$cy/uname"
+printf '#!/bin/sh\necho "winget $*" >> "$CY_LOG"\n' > "$cy/winget"
+printf '#!/bin/sh\necho "curl $*" >> "$CY_LOG"\n' > "$cy/curl"
+for t in prek graphify; do printf '#!/bin/sh\necho "fake %s $*"\n' "$t" > "$cy/$t"; done
+chmod +x "$cy"/*
+HOME="$tmp/cyg-home" PATH="$cy:$tmp/sys" CY_LOG="$tmp/cyg.log" "$posix_sh" "$root/.ai-backbone/setup.sh" -y >/dev/null 2>&1
+check "on Cygwin setup.sh asks winget for uv and just, and never curl" "grep -q 'winget install --id astral-sh.uv -e' '$tmp/cyg.log' && grep -q 'winget install --id Casey.Just -e' '$tmp/cyg.log' && ! grep -q '^curl' '$tmp/cyg.log'"
 # tools-update on a Linux box: just came through uv and brew is not there. The PATH
 # hides brew and prek, or the suite would upgrade this machine's tools on every core commit.
 mkdir -p "$tmp/shim"; ln -sf "$(command -v just)" "$tmp/shim/just"
