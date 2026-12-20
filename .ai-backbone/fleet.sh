@@ -114,7 +114,7 @@ record_lane() {  # job, pid, pool, repository
   printf 'pid=%s\npool=%s\nrepo=%s\nstarted=%s\n' "$2" "$3" "$4" "$(date +%s)" > "$draft" &&
     mv -f "$draft" "$run/$1"
 }
-gitbash() { case "$(os)" in MINGW*|MSYS*) return 0 ;; esac; return 1; }
+gitbash() { case "$(os)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; esac; return 1; }
 alive_lane() {  # the PID is alive and is a fleet lane, so a reused PID is not counted
   local c; kill -0 "$1" 2>/dev/null || return 1
   gitbash && return 0   # Git Bash's ps knows no -o: kill -0 alone, as the routine's lock does
