@@ -11,6 +11,12 @@ import subprocess
 import sys
 import time
 
+# LF on Windows too: native python writes CRLF, and `names` read by bash then gave
+# "example\r", a fork name publish refused.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(newline="\n")
+
 
 class ForkError(Exception):
     pass
