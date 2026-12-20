@@ -1,0 +1,1 @@
+**On Cygwin setup.sh installs what is missing with winget, as on Git Bash: its Windows branch now matches `CYGWIN*`, as the system-Python choice above it already did.** Cygwin fell through to the Linux branch and ran astral's `install.sh` through curl, which the Windows branch exists to avoid.

@@ -60,7 +60,7 @@ if [ "$os" = Darwin ]; then
   need just || { echo "-> just"; brew install just; }
   need uv   || { echo "-> uv";   brew install uv; }
   need gh   || { echo "-> gh";   brew install gh; }
-elif case "$os" in MINGW*|MSYS*) true ;; *) false ;; esac; then
+elif case "$os" in MINGW*|MSYS*|CYGWIN*) true ;; *) false ;; esac; then
   # Git Bash on Windows (spec 055): winget is the installer, and astral's
   # install.sh does not run here. A program winget adds is on the PATH of a new
   # window only, so a first run that installs anything ends by saying so.
