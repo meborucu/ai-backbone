@@ -1181,7 +1181,7 @@ tools-update:
     pyarg=()
     case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*)
       py=$(UV_PYTHON_PREFERENCE=only-system just -f "{{justfile()}}" -d . _py 2>/dev/null || true)
-      case "$py" in /*) if command -v cygpath >/dev/null 2>&1; then py=$(cygpath -w "$py"); fi; pyarg=(--python "$py") ;; esac ;;
+      case "$py" in /*|[A-Za-z]:*) if command -v cygpath >/dev/null 2>&1; then py=$(cygpath -w "$py"); fi; pyarg=(--python "$py") ;; esac ;;
     esac
     if command -v uv >/dev/null 2>&1; then
       upgrade_uv_tool prek
