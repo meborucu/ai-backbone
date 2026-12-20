@@ -169,7 +169,7 @@ fl_within() {  # seconds command...: the command ends in time, or it is stopped 
 }
 fl_just() { env FLEET_HOME="$fl/home" FLEET_CONF="$fl/fleet.conf" FL="$fl" PATH="$fl/devbin:$PATH" just -f "$root/Justfile" fleet "$@"; }
 fl_le120() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; [ "$1" -gt 0 ] && [ "$1" -le 120 ]; }  # a timer's seconds: a job waits at most two minutes
-fl_until() { local i=0; while ! eval "$1" && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done; eval "$1"; }
+fl_until() { local i=0 n=${2:-100}; while ! eval "$1" && [ $i -lt "$n" ]; do sleep 0.1; i=$((i + 1)); done; eval "$1"; }  # n tenths of a second, 10 s unless given
 fl_log() { cat "$fl/logs/alpha--$1.log" 2>/dev/null; }
 fl_has() { grep -q -- "$2" "$fl/logs/alpha--$1.log" 2>/dev/null; }
 git init -q -b main "$fr"
@@ -902,10 +902,13 @@ fl_wake_each() { local l; while IFS= read -r l; do printf '%s\n' "$l" > "$fl/wak
 check "each of STOP, READY, LANE DONE, PUSH-WARN, QUOTA-STOP, QUOTA-SPARE, QUOTA-HOLD and DISK-LOW wakes it" "fl_wake_each"
 check "and none of QUOTA-OK, HOT, COOL, a refused refill, ACCEPTED or QUOTA-UNREAD does" "[ -z \"\$(flm _wake '$fl/wake.none')\" ]"
 env FLEET_CONF="$fl/mon.conf" FLEET_HOME="$fm" FLEET_WATCH_POLL_SEC=0.2 just -f "$root/Justfile" fleet-watch > "$fl/watch.out" 2> "$fl/watch.err" & fl_wp=$!
-fl_until "grep -q 'from byte' '$fl/watch.err'"
+# just starts slower than a bare bash on a loaded runner. Wait for the watcher to say where it
+# started (a line appended before that is an older line and never wakes it), then for the wake
+# itself, each up to 60 s; a failure shows what the watcher said and the end of the log.
+fl_until "grep -q 'from byte' '$fl/watch.err'" 600
 fl_ev alpha--red "STOP: gate red on delegate/w-alpha--red (see alpha--red.gate)"
 check "just fleet-watch runs the watcher: a STOP line wakes it" \
-  "fl_until '! kill -0 $fl_wp 2>/dev/null' && grep -q ' alpha--red STOP: gate red on delegate/w-alpha--red' '$fl/watch.out'"
+  "{ grep -q 'from byte' '$fl/watch.err' && fl_until '! kill -0 $fl_wp 2>/dev/null && grep -q \" alpha--red STOP: gate red on delegate/w-alpha--red\" \"$fl/watch.out\"' 600; } || { echo 'watcher out:'; cat '$fl/watch.out'; echo 'watcher err:'; cat '$fl/watch.err'; echo 'log end:'; tail -5 '$fl_mlog'; false; }"
 suite_stop "$fl_wp"
 
 # Mobile devices: the last running job on a repository in MOBILE_REPOS runs the shutdown
