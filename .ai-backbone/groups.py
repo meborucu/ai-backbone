@@ -15,6 +15,12 @@ import tomllib
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import profile_check  # noqa: E402  (spec 052: the public profile and the leak lists, shared with just publish)
 
+# LF on Windows too: native python writes CRLF, and bash then read every path
+# and project name with a trailing \r (`names`, `read-deny`, `kind`).
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(newline="\n")
+
 
 class GroupError(Exception):
     pass
