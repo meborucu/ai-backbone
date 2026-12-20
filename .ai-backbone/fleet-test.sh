@@ -772,6 +772,10 @@ check "the running job's lane is left alone" "kill -0 $fl_busy && [ -f '$fq/run/
 # Git Bash's ps knows no -o (spec 055): there a lane is alive when kill -0 says so, and the record stays.
 mkdir -p "$fl/psfail"; printf '#!/bin/sh\nexit 1\n' > "$fl/psfail/ps"; chmod +x "$fl/psfail/ps"
 check "on Git Bash a lane counts by kill -0 alone, so a ps that answers nothing does not empty the pool"   "[ \"\$(env FLEET_OS=MINGW64_NT-10.0 FLEET_HOME='$fq' FLEET_CONF='$fl/quota.conf' FLEET_DELEGATE='$fl/delegate' FL='$fl' PATH='$fl/psfail:$fl/devbin:$PATH' bash '$fleet_sh' _slots alpha)\" = 1 ] && [ -f '$fq/run/alpha--busy' ]"
+# Cygwin's ps knows no -o either: gitbash() counts it, as windows() does.
+check "on Cygwin a lane counts by kill -0 alone too, so a ps that answers nothing does not empty the pool"   "[ \"\$(env FLEET_OS=CYGWIN_NT-10.0-26100 FLEET_HOME='$fq' FLEET_CONF='$fl/quota.conf' FLEET_DELEGATE='$fl/delegate' FL='$fl' PATH='$fl/psfail:$fl/devbin:$PATH' bash '$fleet_sh' _slots alpha)\" = 1 ] && [ -f '$fq/run/alpha--busy' ]"
+check "gitbash() and windows() agree on every Windows uname: MINGW64, MSYS and CYGWIN_NT count, Linux and Darwin do not" \
+  "( eval \"\$(grep -E '^(os|gitbash|windows)\\(\\) ' '$fleet_sh')\" && for o in MINGW64_NT-10.0 MSYS_NT-10.0 CYGWIN_NT-10.0-26100; do FLEET_OS=\$o gitbash && FLEET_OS=\$o windows || exit 1; done && for o in Linux Darwin; do ! FLEET_OS=\$o gitbash && ! FLEET_OS=\$o windows || exit 1; done )"
 check "the provider was asked for that pool alone, as codexbar usage --provider <id> --json" "[ \"\$(cat '$fl/codexbar.log')\" = 'usage --provider alpha-id --json' ]"
 check "just fleet shows each pool's usage, forecast and allowance, or no provider" \
   "says '^  alpha +HOLD, may start 0 now .*short 90% used.*1 running.*holding from QUOTA_HOLD_SHORT' flq status && grep -qE '^  beta +no provider' '$tmp/says.out'"

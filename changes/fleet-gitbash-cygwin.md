@@ -1,0 +1,1 @@
+**On Cygwin the fleet counts a running lane by `kill -0` alone, as on Git Bash: `gitbash()` in fleet.sh now matches `CYGWIN*` as `windows()` already did.** Cygwin's `ps` knows no `-o`, so a live lane read as dead and its record was removed.
