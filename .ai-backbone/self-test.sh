@@ -8722,11 +8722,18 @@ git -C "$rp" init -qb main
 git -C "$rp" config user.email "review-test@example.com"
 git -C "$rp" config user.name "Review Test"
 git -C "$rp" config commit.gpgsign false
-printf "import '%s/.ai-backbone/core.just'\n" "$root" > "$rp/Justfile"
+printf "import '%s/.ai-backbone/core.just'\n" "$rootn" > "$rp/Justfile"
 printf 'seed\n' > "$rp/README.md"
 printf '[review]\nreviewers = ["grok", "kimi", "claude"]\n' > "$rp/review.toml"
 git -C "$rp" add -A && git -C "$rp" commit -qm "chore: init" --no-verify
 rseed=$(git -C "$rp" rev-parse HEAD)
+# On native Windows delegate and delegate-accept need WSL2 (spec 055); here they only
+# build the week under review, so on Git Bash a uname stand-in that says Linux, as the
+# WSL2 guard's own check uses, lets them through. review-week sees the real system.
+rjbin=$rbin
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) mkdir -p "$rv/linbin"; printf '#!/bin/sh\necho Linux\n' > "$rv/linbin/uname"; chmod +x "$rv/linbin/uname"; rjbin="$rv/linbin:$rbin" ;;
+esac
 # r_job VAR=value ... -- just args: a delegate job, with its own home as the
 # delegate section runs one. r_run: just review-week, kimi's config in a
 # folder of its own, the stand-ins first on PATH.
@@ -8735,7 +8742,7 @@ r_job() {
   while [ $# -gt 0 ] && [ "$1" != -- ]; do vars+=("$1"); shift; done
   shift
   r_out=$(cd "$rp" && env -u WORKER -u WORKER_BIN -u WORKER_MODEL -u WORKER_LADDER -u DELEGATE_BASE \
-    HOME="$rhome" PATH="$rbin:$PATH" DELEGATE_SANDBOX=off DELEGATE_DISK_FLOOR_GB=0 \
+    HOME="$rhome" PATH="$rjbin:$PATH" DELEGATE_SANDBOX=off DELEGATE_DISK_FLOOR_GB=0 \
     ${vars[@]+"${vars[@]}"} just "$@" 2>&1) && r_rc=0 || r_rc=$?
 }
 r_run() {
@@ -9089,7 +9096,7 @@ git -C "$rd" init -qb main
 git -C "$rd" config user.email "review-test@example.com"
 git -C "$rd" config user.name "Review Test"
 git -C "$rd" config commit.gpgsign false
-printf "import '%s/.ai-backbone/core.just'\n" "$root" > "$rd/Justfile"
+printf "import '%s/.ai-backbone/core.just'\n" "$rootn" > "$rd/Justfile"
 printf 'seed\n' > "$rd/README.md"
 git -C "$rd" add -A && git -C "$rd" commit -qm "chore: init" --no-verify
 rd_now=$(date +%s)

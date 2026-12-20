@@ -987,7 +987,9 @@ def on_signal(signum, _frame):
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, on_signal)
-    signal.signal(signal.SIGHUP, on_signal)
+    # Windows' Python has no SIGHUP.
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, on_signal)
     try:
         sys.exit(main(sys.argv[1:]))
     except Stop as exc:
