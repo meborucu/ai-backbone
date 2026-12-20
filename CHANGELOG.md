@@ -13,6 +13,8 @@ made one commit again.
 
 ## [Unreleased]
 
+**The self-test check "the opencode service a delegate run started is stopped by its PID" waits for the right command line (n-1e9903, after #87).** The stand-in's background service is a `#!/usr/bin/env bash` script started through perl, so it passes through perl's command line, then `/usr/bin/env bash … serve --service`, then `bash … serve --service`; all three hold "serve --service", which is what #87's wait looked for, and only the last is a service to the guard. The wait now looks for that last one, so it no longer ends early. It still has its 30-second deadline, and what the check proves is unchanged.
+
 **Two self-test checks for an opencode service that was already running wait for the real condition.** The delegate check and the review check started the stand-in service in the background and paused a fixed 0.3 s; on a slow runner the process was still the `perl` that starts it, so the service count taken next did not see it. Both now wait, up to 30 s, until the process shows `<opencode> serve --service` as its command line, as #80 did for two other timing-dependent checks. What the checks prove is unchanged.
 
 **Fork drafts have a `comment` kind (issue #4).** `just fork-draft <name> comment <number> "" body.md` drafts a reply on an existing upstream issue or pull request; `fork-approve <name> comment <number>` and `fork-post <name> comment <number>` approve and send it like an issue or pull request, so the approval covers its exact body and repository, and a changed character refuses the post. The `shell` self-test lane covers it against the stand-in forge.

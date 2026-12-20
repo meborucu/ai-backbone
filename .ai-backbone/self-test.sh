@@ -6152,14 +6152,16 @@ if [ "$mode" = ocservice ]; then
   perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$0" serve --service </dev/null >/dev/null 2>&1 &
   printf '%s\n' "$!" > "$FAKE_WORKER_PROMPT.ocservice"
   # The real service is up when the worker's call returns. Here the background
-  # process is still perl, with another command line, until its exec has run;
-  # a delegate run that ends in that moment cannot see it as a service. Wait
-  # for the real condition, the command line the guard matches, with a deadline.
+  # process passes through three command lines: perl's, then the shebang's
+  # `/usr/bin/env bash $0 serve --service`, then `bash $0 serve --service`.
+  # Each holds the words "serve --service", and only the last is one the guard
+  # matches; a delegate run that ends before it cannot see a service. Wait,
+  # with a deadline, for that last command line: bash running this file.
   oc_svc_pid=$!
   oc_svc_deadline=$((SECONDS + 30))
   while [ "$SECONDS" -lt "$oc_svc_deadline" ]; do
     oc_svc_args=$(ps -ww -o args= -p "$oc_svc_pid" 2>/dev/null) || break
-    case "$oc_svc_args" in *"serve --service"*) break ;; esac
+    case "$oc_svc_args" in "bash $0 serve --service"|*"/bash $0 serve --service") break ;; esac
     sleep 0.05
   done
   perl -MPOSIX -e 'POSIX::setsid(); sleep 600' opencode serve --service </dev/null >/dev/null 2>&1 &
