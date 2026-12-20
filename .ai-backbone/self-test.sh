@@ -8899,6 +8899,16 @@ rsv=${REVIEW_FAKE_OC_SERVICE:-}
 if [ -n "$rsv" ] && [ ! -e "$rsv/service.pid" ]; then
   perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$0" serve --service </dev/null >/dev/null 2>&1 &
   printf '%s\n' "$!" > "$rsv/service.pid"
+  # As delegate's stand-in does: the service shows perl's command line, then
+  # env's, before `bash $0 serve --service`, the only one the guard matches.
+  # Wait for that one, with a deadline, so the guard can never look too early.
+  rsv_pid=$!
+  rsv_deadline=$((SECONDS + 30))
+  while [ "$SECONDS" -lt "$rsv_deadline" ]; do
+    rsv_args=$(ps -ww -o args= -p "$rsv_pid" 2>/dev/null) || break
+    case "$rsv_args" in "bash $0 serve --service"|*"/bash $0 serve --service") break ;; esac
+    sleep 0.05
+  done
   perl -MPOSIX -e 'POSIX::setsid(); sleep 600' opencode serve --service </dev/null >/dev/null 2>&1 &
   printf '%s\n' "$!" > "$rsv/decoy.pid"
 fi
