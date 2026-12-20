@@ -4605,6 +4605,7 @@ check "a perl without Encode is said, because publish refuses without it" "says 
 check "git's long paths being off is said, with the line that turns them on" "says 'core.longpaths is off.*git config --global core.longpaths true' env HOME='$dwh' GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 PATH='$dwb:$PATH' just doctor"
 cp .gitattributes "$tmp/dw-gitattributes"; printf '* text=auto\n' > .gitattributes
 check "a .gitattributes without eol=lf is said" "says 'no .\* text=auto eol=lf. line' dwl"
+check "and it says to add the line, not template-update, which never changes the project's .gitattributes" "says 'eol=lf. line.*add that line to .gitattributes' dwl && ! says 'eol=lf. line.*-> just template-update' dwl && grep -qx '.ai-backbone/seed/gitattributes -> .gitattributes' '$root/.ai-backbone/manifest.txt'"
 cp "$tmp/dw-gitattributes" .gitattributes
 printf 'echo hi\r\n' > .ai-backbone/crlf-test.sh
 check "a shell file with CRLF is named" "says 'CRLF line endings in .*crlf-test.sh' dwl"
