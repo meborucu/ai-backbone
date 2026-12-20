@@ -62,9 +62,10 @@ changelog-fold version:
     grep -qiE '^## \[unreleased\]' CHANGELOG.md || { echo "Not folded: CHANGELOG.md has no ## [Unreleased] heading."; exit 1; }
     if grep -qE "^## \[?${v//./\\.}\]?( |$)" CHANGELOG.md; then echo "Not folded: CHANGELOG.md has $v already."; exit 1; fi
     shopt -s nullglob; frags=(changes/*.md)
+    # macOS bash 3.2 calls an empty array unbound under set -u, so it is expanded with ${a[@]+...}.
     body=$(mktemp); new=$(mktemp); trap 'rm -f "$body" "$new"' EXIT
     # Each fragment without the blank lines around it, one blank line after it.
-    for f in "${frags[@]}"; do
+    for f in ${frags[@]+"${frags[@]}"}; do
       tr -d '\r' < "$f" | sed -e '/./,$!d' | awk '{ l[NR] = $0 } END { n = NR; while (n > 0 && l[n] ~ /^[ \t]*$/) n--; for (i = 1; i <= n; i++) print l[i] }'; echo
     done > "$body"
     awk 'tolower($0) ~ /^## \[unreleased\]/ { on = 1; next } on && /^## / { exit } on' CHANGELOG.md | tr -d '\r' | sed -e '/./,$!d' >> "$body"
@@ -79,7 +80,7 @@ changelog-fold version:
       skip { next }
       { print }' > "$new"
     cat "$new" > CHANGELOG.md
-    rm -f -- "${frags[@]}"
+    [ "${#frags[@]}" -eq 0 ] || rm -f -- "${frags[@]}"
     echo "Folded ${#frags[@]} fragment(s) into CHANGELOG.md under $v and removed them. Line 1 of core.just says $v too, then save."
 
 # Whether this branch keeps the changelog rule against a base (issue #83) · just changelog-check origin/cloud
