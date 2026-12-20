@@ -13,6 +13,8 @@ made one commit again.
 
 ## [Unreleased]
 
+**`just publish` in a forks shell no longer refuses every fork on native Windows:** `forks.py` writes LF there too, so a fork name no longer reaches bash as `example\r`.
+
 **Fork drafts have a `comment` kind (issue #4).** `just fork-draft <name> comment <number> "" body.md` drafts a reply on an existing upstream issue or pull request; `fork-approve <name> comment <number>` and `fork-post <name> comment <number>` approve and send it like an issue or pull request, so the approval covers its exact body and repository, and a changed character refuses the post. The `shell` self-test lane covers it against the stand-in forge.
 
 **`just save <project>` in a group shell no longer says "Nothing new to save" while the shell has changes it does not take (n-c1dac2).** A group save takes the project's repository and a fixed list of the shell's own files, so a changed file such as `src/tool.py` at the shell's root was left out, and the save said nothing new, as if all were saved. When nothing new is saved for the project and the shell holds other changes, the save now lists them and names `just save shell "<message>"`, which takes them; where a project is itself named `shell` (that name then means the project), it says so and names a path save with git instead. What a save commits does not change.

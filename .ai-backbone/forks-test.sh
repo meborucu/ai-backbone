@@ -2,6 +2,8 @@
 
 ( cd "$root" && just new-project "$tmp/fs47" en ) >/dev/null 2>&1
 fs47="$tmp/fs47"
+# Git Bash hands the native just a POSIX path as C:/...; the stored remote is that form.
+tmpn=$(cygpath -m "$tmp" 2>/dev/null || printf '%s' "$tmp")
 mkdir -p "$tmp/f47-upstream-work"
 git -C "$tmp/f47-upstream-work" init -q -b main
 printf '# Upstream rules\nUse the upstream toolchain.\n' > "$tmp/f47-upstream-work/AGENTS.md"
@@ -20,9 +22,11 @@ printf 'layout = "forks"\n' > .ai-backbone/project.toml
 printf 'repos/\n' >> .gitignore
 just save "chore: a shared forks shell" >/dev/null 2>&1
 check "fork clones our fork and adds upstream under repos/<name>/" \
-  "just fork '$tmp/example.git' '$tmp/f47-upstream.git' && [ \"\$(git -C repos/example remote get-url origin)\" = '$tmp/example.git' ] && [ \"\$(git -C repos/example remote get-url upstream)\" = '$tmp/f47-upstream.git' ] && git check-ignore -q repos/example"
+  "just fork '$tmp/example.git' '$tmp/f47-upstream.git' && [ \"\$(git -C repos/example remote get-url origin)\" = '$tmpn/example.git' ] && [ \"\$(git -C repos/example remote get-url upstream)\" = '$tmpn/f47-upstream.git' ] && git check-ignore -q repos/example"
 check "a second fork shares the same shell" \
   "just fork '$tmp/sample.git' '$tmp/f47-upstream.git' && [ -d repos/sample/.git ] && [ -f brain/forks/example/state.json ] && [ -f brain/forks/sample/state.json ]"
+check "fork names come out one per line, with no carriage return on Windows" \
+  "\"\$py\" .ai-backbone/forks.py names > '$tmp/f47-names' && [ \"\$(cat '$tmp/f47-names')\" = \"\$(printf 'example\\nsample')\" ]"
 check "new upstream rules stop delegation before a worker or branch starts" \
   "says 'delegation, pushing and posting stop' just delegate example 'change one file' && [ -z \"\$(git -C repos/example branch --list 'delegate/*')\" ]"
 check "the rules acknowledgement records the current digest" \
