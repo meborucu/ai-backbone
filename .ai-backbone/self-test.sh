@@ -4580,6 +4580,9 @@ dw="$tmp/dw"; ( cd "$root" && just new-project "$dw" ) >/dev/null 2>&1
 dwb="$tmp/dw-bin"; dwh="$tmp/dw-home"; mkdir -p "$dwb" "$dwh"
 printf '#!/bin/sh\necho MINGW64_NT-10.0-26300\n' > "$dwb/uname"; chmod +x "$dwb/uname"
 ln -s "$(command -v just)" "$dwb/just"
+# git too: Git for Windows keeps it in /mingw64/bin, not /usr/bin, so without
+# this the PATH below has no git there and doctor rightly says MISS git.
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v git)" > "$dwb/git"; chmod +x "$dwb/git"
 printf '[core]\n\tlongpaths = true\n' > "$dwh/gitconfig"
 cd "$dw" || exit 1
 dwd() { env HOME="$dwh" GIT_CONFIG_GLOBAL="$dwh/gitconfig" GIT_CONFIG_NOSYSTEM=1 PATH="$dwb:/usr/bin:/bin" just doctor 2>&1; }

@@ -1,0 +1,1 @@
+**The doctorwin lane's "a clean Git Bash doctor with Python 3.11 ends all good" check is green on native Windows: its stand-in folder now holds git, which Git for Windows keeps in /mingw64/bin, outside the check's PATH, so doctor no longer says MISS git there (part of #22).** Linux and macOS, where git is in /usr/bin, are unchanged.
