@@ -31,6 +31,9 @@ check "group init keeps repositories and worktree lanes out of the shell's histo
   "[ -d lanes ] && git check-ignore -q repos/alpha && git check-ignore -q repos/beta && git check-ignore -q repos/upstreamed && git check-ignore -q lanes/alpha-1"
 check "group project names come only from the validated repository tables" \
   "[ \"\$(just _group-names)\" = \"\$(printf 'alpha\\nbeta\\nupstreamed')\" ]"
+# Compared byte for byte: Git Bash's $(...) drops a \r before the last newline.
+check "group project names end their lines with LF alone, on Windows too" \
+  "just _group-names > '$tmp/g48-names' && tr -d '\\r' < '$tmp/g48-names' | cmp -s - '$tmp/g48-names'"
 printf 'text_view: Let the fork keep its upstream style\n' > "$tmp/g48-upstream-msg"
 check "a fork's commit message follows its upstream's style, an own repository's the conventional one" \
   "just _group-repo-hook commit-msg \"\$PWD/repos/upstreamed\" '$tmp/g48-upstream-msg' && ! just _group-repo-hook commit-msg \"\$PWD/repos/alpha\" '$tmp/g48-upstream-msg' >/dev/null 2>&1"

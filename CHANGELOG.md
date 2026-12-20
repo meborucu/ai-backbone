@@ -13,6 +13,8 @@ made one commit again.
 
 ## [Unreleased]
 
+**A group shell on native Windows no longer reads project names and paths with a trailing `\r`:** `groups.py` writes LF there too, as `forks.py` does, so `just _group-names`, `kind` and the worker read and write lists reach bash clean.
+
 **Two self-test checks for an opencode service that was already running wait for the real condition.** The delegate check and the review check started the stand-in service in the background and paused a fixed 0.3 s; on a slow runner the process was still the `perl` that starts it, so the service count taken next did not see it. Both now wait, up to 30 s, until the process shows `<opencode> serve --service` as its command line, as #80 did for two other timing-dependent checks. What the checks prove is unchanged.
 
 **Fork drafts have a `comment` kind (issue #4).** `just fork-draft <name> comment <number> "" body.md` drafts a reply on an existing upstream issue or pull request; `fork-approve <name> comment <number>` and `fork-post <name> comment <number>` approve and send it like an issue or pull request, so the approval covers its exact body and repository, and a changed character refuses the post. The `shell` self-test lane covers it against the stand-in forge.
