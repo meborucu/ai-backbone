@@ -244,7 +244,7 @@ lane_wants() {
     all) return 0 ;;
     rest)
       case "$id" in
-        suite|project|budget|save|clone|local|stable|session|radar|lint|plain|checks|build|flutter|ideas|notes|b27|b28|walk|fleet|fleetdisk|ports|panel|clash|profile|leaks|clean|inbox|recall|doctorwin|bwrap|case) return 0 ;;
+        suite|project|budget|save|clone|local|stable|session|radar|lint|plain|checks|build|flutter|ideas|notes|b27|b28|walk|fleet|fleetdisk|ports|panel|clash|profile|leaks|clean|inbox|recall|doctorwin|bwrap|case|changes) return 0 ;;
       esac
       return 1 ;;
     delegate) [ "$id" = delegate ] || [ "$id" = sccache ] || [ "$id" = sbxgit ] || [ "$id" = slots ]; return ;;
@@ -279,6 +279,7 @@ lane_wants() {
     recall) [ "$id" = recall ]; return ;;
     case) [ "$id" = case ]; return ;;
     sweep) [ "$id" = sweep ]; return ;;
+    changes) [ "$id" = changes ]; return ;;
     session) [ "$id" = session ]; return ;;
     *) printf 'unknown suite lane: %s\n' "${AI_BACKBONE_SUITE_LANE}" >&2; exit 2 ;;
   esac
@@ -10160,6 +10161,30 @@ check "a linked worktree draws no map and gets no graphify-out/ (n-850bfc)" "rm_
 check "so git worktree remove succeeds" "git -C '$rcm' worktree remove '$tmp/recall-map-wt'"
 cd "$root" || exit 1
 
+fi
+if lane_wants changes; then
+section "changelog fragments (issue #83)"
+cf="$tmp/changes"; mkdir -p "$cf/changes"
+cfj() { just -f "$rootn/Justfile" -d "$cf" "$@"; }
+cfg() { git -C "$cf" -c core.autocrlf=false -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
+printf '# Changelog\n\nIntro.\n\n## [Unreleased]\n\n**Old entry.** Kept.\n\n## 1.0.0 — 2026-01-01\n\n- first\n' > "$cf/CHANGELOG.md"
+cfg init -qb main; cfg add -A; cfg commit -qm "chore: start"
+printf '**B.** second.\n\n' > "$cf/changes/b-two.md"; printf '\r\n**A.** first.\r\n' > "$cf/changes/a-one.md"
+cf_want=$(printf '# Changelog\n\nIntro.\n\n## [Unreleased]\n\n## 1.0.1 — %s\n\n**A.** first.\n\n**B.** second.\n\n**Old entry.** Kept.\n\n## 1.0.0 — 2026-01-01\n\n- first' "$(date +%Y-%m-%d)")
+check "changelog-fold puts two fragments, by name, and the old [Unreleased] under the new version" \
+  "cfj changelog-fold 1.0.1 && [ \"\$(cat '$cf/CHANGELOG.md')\" = \"\$cf_want\" ] && [ -z \"\$(tr -cd '\\r' < '$cf/CHANGELOG.md')\" ]"
+check "and removes the fragments it folded" "[ -z \"\$(ls -A '$cf/changes')\" ]"
+check "a second fold of the same version, or of nothing, changes nothing" \
+  "! cfj changelog-fold 1.0.1 && ! cfj changelog-fold 1.0.2 && [ \"\$(cat '$cf/CHANGELOG.md')\" = \"\$cf_want\" ]"
+cfg checkout -q -- CHANGELOG.md; cfg checkout -qb topic
+mkdir -p "$cf/.ai-backbone"; echo x > "$cf/.ai-backbone/core.just"; cfg add -A; cfg commit -qm "feat: x"
+check "changelog-check refuses a change under .ai-backbone/ with no fragment" "says 'comes with a fragment' cfj changelog-check main && ! cfj changelog-check main"
+echo '**X.** y.' > "$cf/changes/x.md"; cfg add -A; cfg commit -qm "docs: fragment"
+check "and keeps one that brings changes/<name>.md" "cfj changelog-check main"
+perl -pi -e 's/^\*\*Old entry/**New.** z.\n\n**Old entry/' "$cf/CHANGELOG.md"; cfg commit -qam "docs: by hand"
+check "an edit to [Unreleased] by hand is refused" "says 'only just changelog-fold writes' cfj changelog-check main && ! cfj changelog-check main"
+cfg checkout -q HEAD~1 -- CHANGELOG.md; cfj changelog-fold 1.0.1 >/dev/null; cfg add -A; cfg commit -qm "chore: 1.0.1"
+check "and the fold's own edit is kept" "cfj changelog-check main"
 fi
 section "the suite leaves its own checkout as it found it"
 check "no lane changed a file in the tree the suite runs from" "[ \"\$(root_state)\" = \"\$root_state_before\" ] || { git -C '$root' status --short; false; }"
