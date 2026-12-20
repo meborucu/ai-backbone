@@ -1228,6 +1228,12 @@ check "a save in a group repository runs gitleaks protect --staged and commits" 
   "env FAKE_GITLEAKS_LOG='$tmp/gh48-gitleaks.log' PATH='$gh48_path' git -C repos/plain commit -qm 'feat: more app' && grep -qF 'protect --staged' '$tmp/gh48-gitleaks.log' && [ \"\$(git -C repos/plain log -1 --format=%s)\" = 'feat: more app' ]"
 printf 'again\n' >> repos/plain/app.txt
 git -C repos/plain add app.txt
+# On Windows prek builds gitleaks under %LOCALAPPDATA%\prek, not ~/.cache/prek.
+mkdir -p "$tmp/gh48-lad/prek/hooks/golang-x/bin" "$tmp/gh48-nohome"; cp "$tmp/gh48-bin/gitleaks" "$tmp/gh48-lad/prek/hooks/golang-x/bin/"
+if ! command -v gitleaks >/dev/null 2>&1; then
+check "the group hook finds the gitleaks prek built under LOCALAPPDATA, as on Windows" \
+  ": > '$tmp/gh48-gitleaks.log' && env -u PREK_HOME HOME='$tmp/gh48-nohome' LOCALAPPDATA='$tmp/gh48-lad' FAKE_GITLEAKS_LOG='$tmp/gh48-gitleaks.log' just _group-repo-hook pre-commit \"\$PWD/repos/plain\" && grep -qF 'protect --staged' '$tmp/gh48-gitleaks.log'"
+fi
 check "a group repository refuses a commit message without its kind" \
   "out=\$(env FAKE_GITLEAKS_LOG='$tmp/gh48-gitleaks.log' PATH='$gh48_path' git -C repos/plain commit -qm 'no kind here' 2>&1); rc=\$?; [ \$rc -ne 0 ] && grep -q 'Start the commit message with its kind' <<<\"\$out\" && [ \"\$(git -C repos/plain rev-list --count HEAD)\" = 2 ]"
 printf 'leaky\n' >> repos/plain/app.txt
