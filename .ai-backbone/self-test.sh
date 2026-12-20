@@ -1612,7 +1612,9 @@ moved()  { ( cd "$hub/agent" && git fetch -q origin && git checkout -q -B cloud 
 onmain() { ( cd "$hub/agent" && git fetch -q origin && git checkout -q -B main origin/main && eval "$1" && git add -A && git commit -qm "docs: backlog note" && git push -q origin HEAD:main ) >/dev/null 2>&1; }
 onhub()  { git -C "$hub/remote.git" show "cloud:${1:-docs/backlog.md}"; }
 onmainhub() { git -C "$hub/remote.git" show "main:${1:-docs/backlog.md}"; }
-online() { env -u AI_BACKBONE_OFFLINE AI_BACKBONE="$hub/bb" "$@"; }
+# Without the fixture clone AI_BACKBONE names nothing, and a recipe falls back to the
+# checkout it runs in (a note once landed in the real backlog): refuse instead.
+online() { [ -d "$hub/bb/.git" ] || return 1; env -u AI_BACKBONE_OFFLINE AI_BACKBONE="$hub/bb" "$@"; }
 level()  { git -C "$hub/bb" fetch -q origin main && [ "$(git -C "$hub/bb" rev-list --count HEAD...origin/main)" = 0 ] && [ -z "$(git -C "$hub/bb" status --short)" ]; }
 rewind() { git -C "$hub/bb" reset -q --hard origin/main; }
 hublines() { onhub > "$tmp/hub.md"; grep -c '^- \[' "$tmp/hub.md"; }
