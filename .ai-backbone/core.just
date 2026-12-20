@@ -6483,10 +6483,15 @@ _group-repo-hook stage repo msgfile="":
     fi
     if [ "$stage" = pre-commit ]; then
       gl=$(command -v gitleaks 2>/dev/null || true)
+      # prek's store on Windows is %LOCALAPPDATA%\prek, not ~/.cache/prek;
+      # -x also finds the gitleaks.exe it builds there.
+      lad=""; [ -z "${PREK_HOME:-}" ] && [ -n "${LOCALAPPDATA:-}" ] && lad=$(cygpath -u "$LOCALAPPDATA" 2>/dev/null || printf '%s' "$LOCALAPPDATA")/prek
       if [ -z "$gl" ]; then
-        for d in "${PREK_HOME:-$HOME/.cache/prek}"/hooks/golang-*/bin; do
-          [ -x "$d/gitleaks" ] || continue
-          gl="$d/gitleaks"; break
+        for ph in "${PREK_HOME:-$HOME/.cache/prek}" ${lad:+"$lad"}; do
+          for d in "$ph"/hooks/golang-*/bin; do
+            [ -x "$d/gitleaks" ] || continue
+            gl="$d/gitleaks"; break 2
+          done
         done
       fi
       if [ -z "$gl" ]; then

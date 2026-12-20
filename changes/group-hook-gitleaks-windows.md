@@ -1,0 +1,1 @@
+**On Windows a group repository's commit hook finds the gitleaks prek built, under `%LOCALAPPDATA%\prek`, as it does under `~/.cache/prek` elsewhere.** prek keeps its store there on Windows, so with no gitleaks on the PATH every group save, group-add and group-strip was refused with "no gitleaks on this machine".
