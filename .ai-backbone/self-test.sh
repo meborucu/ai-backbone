@@ -590,6 +590,17 @@ check "a move uv refuses once is asked for once more, like every other install" 
 out=$(setup 9 2>&1); rc=$?
 check "and stops, naming the version and the path, when it cannot" "[ \$rc -ne 0 ] && [ \$(calls) = 2 ] && grep -q 'still 1.20.0 at' <<<\"\$out\" && ! grep -q 'fake just doctor' <<<\"\$out\" && ! grep -q 'Linux:  uv tool install' <<<\"\$out\""
 rm -f "$f/just"
+# Issue #60: on Git Bash setup.sh builds the tools on the system Python uv finds.
+# The stand-in uv logs what it was asked and names a Python only for only-system.
+for s in MINGW64_NT-10.0 Linux; do mkdir -p "$tmp/sp-$s"; printf '#!/bin/sh\necho %s\n' "$s" > "$tmp/sp-$s/uname"; cat > "$tmp/sp-$s/uv" <<'EOF'
+#!/bin/sh
+echo "$*" >> "$UV_LOG"
+[ "$1 $2 $UV_PYTHON_PREFERENCE" = "python find only-system" ] && echo 'C:\Py\python.exe'
+exit 0
+EOF
+chmod +x "$tmp/sp-$s/uname" "$tmp/sp-$s/uv"; mkdir -p "$tmp/sp-home-$s"; HOME="$tmp/sp-home-$s" PATH="$tmp/sp-$s:$tmp/sys" UV_LOG="$tmp/sp-$s.log" "$posix_sh" "$root/.ai-backbone/setup.sh" -y >/dev/null 2>&1; done
+check "on Git Bash setup.sh builds prek and graphify on the system Python (issue #60)" "grep -qx 'tool install prek --python C:.Py.python.exe' '$tmp/sp-MINGW64_NT-10.0.log' && grep -qx 'tool install graphifyy --python C:.Py.python.exe' '$tmp/sp-MINGW64_NT-10.0.log'"
+check "and elsewhere names no Python"                  "grep -qx 'tool install prek' '$tmp/sp-Linux.log' && grep -qx 'tool install rust-just' '$tmp/sp-Linux.log' && ! grep -q -- '--python' '$tmp/sp-Linux.log'"
 # tools-update on a Linux box: just came through uv and brew is not there. The PATH
 # hides brew and prek, or the suite would upgrade this machine's tools on every core commit.
 mkdir -p "$tmp/shim"; ln -sf "$(command -v just)" "$tmp/shim/just"
