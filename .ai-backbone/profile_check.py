@@ -352,7 +352,8 @@ def url_visibility(url):
     if url.startswith(("/", "./", "../", "file://")):
         return "private"
     match = REMOTE_URL.match(url)
-    if not match or os.environ.get("AI_BACKBONE_OFFLINE") or not shutil.which("gh"):
+    gh = shutil.which("gh")  # started by its path: on Windows a bare "gh" finds gh.exe only, never a gh.cmd
+    if not match or os.environ.get("AI_BACKBONE_OFFLINE") or not gh:
         return ""
     host, path = match.group(1) or match.group(2), match.group(3).strip("/").removesuffix(".git")
     try:
@@ -362,7 +363,7 @@ def url_visibility(url):
             host = next((line.split()[1] for line in out.splitlines() if line.startswith("hostname ")), host)
         host = "github.com" if host == "ssh.github.com" else host
         answer = subprocess.run(
-            ["gh", "repo", "view", f"{host}/{path}", "--json", "isPrivate", "-q", ".isPrivate"],
+            [gh, "repo", "view", f"{host}/{path}", "--json", "isPrivate", "-q", ".isPrivate"],
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30,
             env={**os.environ, "GH_PAGER": "cat", "GH_PROMPT_DISABLED": "1"},
         ).stdout.strip()

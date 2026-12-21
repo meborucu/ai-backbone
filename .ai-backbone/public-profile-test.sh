@@ -235,6 +235,8 @@ git -C repos/lkp reset -q --hard HEAD~1
 # The registration is held against the real remote; a stub gh answers for it.
 mkdir -p "$tmp/lk-bin"
 printf '#!/bin/sh\necho "$*" >> "%s"\ncat "%s"\n' "$tmp/lk-gh.log" "$tmp/lk-gh.answer" > "$tmp/lk-bin/gh"; chmod +x "$tmp/lk-bin/gh"
+# Native Python on Windows starts no file without an extension, so there a gh.cmd hands over to the stub.
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) printf '@sh "%%~dp0gh" %%*\r\n' > "$tmp/lk-bin/gh.cmd" ;; esac
 git -C repos/lkp remote set-url origin https://github.com/example/lkp.git
 lkp_scan() { printf '%s' "$1" > "$tmp/lk-gh.answer"; env -u AI_BACKBONE_OFFLINE PATH="$tmp/lk-bin:$PATH" just _publish-scan repos/lkp range 2>&1; }
 out=$(lkp_scan true); rc=$?
