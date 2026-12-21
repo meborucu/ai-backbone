@@ -175,6 +175,10 @@ git init -q --bare "$tmp/g48-shell.git"
 git remote add origin "$tmp/g48-shell.git"
 g48_alpha_remote=$(git -C "$tmp/g48-alpha.git" rev-parse main)
 g48_beta_remote=$(git -C "$tmp/g48-beta.git" rev-parse main)
+# Git Bash hands git that remote as C:/...; on Windows it is a folder of this
+# machine, so private, and elsewhere git reads it as host C, which nobody vouches for.
+check "a remote written C:/... is a folder of this machine on Windows only" \
+  "'$py' -c \"import os, sys; sys.path.insert(0, sys.argv[1]); import profile_check as p; sys.exit(p.url_visibility('C:/x/s.git') != ('private' if os.name == 'nt' else ''))\" '$root/.ai-backbone'"
 check "just publish shell sends the shell to its own remote and no repository" \
   "just publish shell && [ \"\$(git -C '$tmp/g48-shell.git' rev-parse \"\$(git symbolic-ref --short HEAD)\")\" = \"\$(git rev-parse HEAD)\" ] && [ \"\$(git -C '$tmp/g48-alpha.git' rev-parse main)\" = '$g48_alpha_remote' ] && [ \"\$(git -C '$tmp/g48-beta.git' rev-parse main)\" = '$g48_beta_remote' ]"
 git remote remove origin
