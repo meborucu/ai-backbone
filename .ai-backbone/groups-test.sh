@@ -901,6 +901,12 @@ cd "$root" || exit 1
 ( cd "$root" && just new-project "$tmp/g48-helpers" en ) >/dev/null 2>&1
 g48helpers="$tmp/g48-helpers"
 printf 'layout = "group"\n' > "$g48helpers/.ai-backbone/project.toml"
+# The moved Rust fixture needs cargo: without it the fixture's own commit is
+# refused by the lint hook, group-add then refuses the dirty project, and the
+# five checks below fail on a missing [repos.<name>] table, not on what they test.
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "  skipped: cargo is not on PATH, so the moved Rust project's group-add, test, mac-app and group-repair checks did not run"
+else
 g48moved="$tmp/g48-moved-rust"
 ( cd "$root" && just new-project "$g48moved" en ) >/dev/null 2>&1
 cp "$root/.ai-backbone/examples/stack-rust.just" "$g48moved/stack.just"
@@ -959,6 +965,7 @@ cp "$g48helpers/repos/g48-moved-rust/stack.just" "$tmp/g48-helper-stack.just"
 repair_before=$(git -C "$g48helpers/repos/g48-moved-rust" rev-parse HEAD)
 check "group-repair is idempotent and leaves the commit and both files unchanged" \
   "(cd '$g48helpers' && just group-repair g48-moved-rust) && [ \"\$(git -C '$g48helpers/repos/g48-moved-rust' rev-parse HEAD)\" = '$repair_before' ] && cmp -s '$tmp/g48-helper-Justfile' '$g48helpers/repos/g48-moved-rust/Justfile' && cmp -s '$tmp/g48-helper-stack.just' '$g48helpers/repos/g48-moved-rust/stack.just'"
+fi
 cd "$root" || exit 1
 
 # repo-check (spec 048): a group of fixture repositories, one ready to be public,

@@ -1,0 +1,1 @@
+**The shell lane skips the moved Rust project fixture when cargo is not on PATH.** Without cargo its own commit was refused by the lint hook, so `group-add`, `just test`, `mac-app` and both `group-repair` checks failed on "a group needs at least one [repos.<name>] table" instead of on what they test; it now prints one `skipped:` line, and a machine with cargo runs it as before.
