@@ -9682,6 +9682,23 @@ printf 'pwd -P > "%s/sh47-ran-in"\ntest ! -e FAIL\n' "$tmp" > repo/run-tests.sh
 git init -q --bare -b main "$tmp/sh47-public.git" && git -C repo remote add origin "$tmp/sh47-public.git"
 git init -q --bare -b main "$tmp/sh47-private.git" && git remote add origin "$tmp/sh47-private.git"
 just save "chore: a shell around repo/" >/dev/null 2>&1
+# The message file git names to a commit-msg hook: relative, or absolute from a
+# linked worktree, which Git for Windows writes as C:/... (a stand-in just prints
+# the path a stub hands on). The group stub in groups-test.sh is read by it too.
+mkdir -p "$tmp/hookmsg-bin"
+printf '#!/bin/sh\nfor a; do last=$a; done\nprintf "%%s\\n" "$last"\n' > "$tmp/hookmsg-bin/just"; chmod +x "$tmp/hookmsg-bin/just"
+hook_msg_paths() {
+  local p got
+  for p in 'C:/a/msg' 'C:\a\msg' /a/msg .git/msg; do
+    got=$(cd "$1" && PATH="$tmp/hookmsg-bin:$PATH" .git/hooks/commit-msg "$p" | sort -u)
+    case "$p" in
+      .git/*) case "$got" in */"$p") continue ;; esac ;;
+      *) [ "$got" != "$p" ] || continue ;;
+    esac
+    printf 'given %s, the hook hands on %s\n' "$p" "$got"; return 1
+  done
+}
+check "repo/'s commit-msg hook takes a drive path for the absolute path it is" "just _shell-hooks && hook_msg_paths repo"
 check "layout = \"shell\" puts the code in repo/" "[ \"\$(just _code-dir)\" = repo ]"
 check "the test recipe runs inside repo/" "just test && [ \"\$(cat '$tmp/sh47-ran-in')\" = \"\$(cd repo && pwd -P)\" ]"
 cp stack.just "$tmp/sh47-stack"; cp "$root/.ai-backbone/examples/stack-rust.just" stack.just; touch repo/Cargo.toml

@@ -6290,6 +6290,8 @@ _publish-scan dir mode arg="":
         { printf '\001C staged\n\001D\n'; g diff --cached "${diffs[@]}"
           printf '\001B\n%s\n' "$(g symbolic-ref -q --short HEAD 2>/dev/null || true)"; } > "$stream" ;;
       msg)
+        # A file it cannot read is a message nobody scanned: refuse, never pass.
+        [ -r "$arg" ] || { echo "Not committed: the commit message file ${arg:-(none)} cannot be read, so it was not scanned."; exit 1; }
         { printf '\001M\n'; grep -v '^#' "$arg" 2>/dev/null || true; } > "$stream" ;;
       history)
         SCAN_NAMES=""; SCAN_GENERIC=""
@@ -6488,14 +6490,14 @@ _shell-hooks dir="":
           '# carries a .pre-commit-config.yaml. Before a push: the publish scan,' \
           '# which just publish runs again.' \
           'top=$(git rev-parse --show-toplevel) || exit 1' \
-          'm="${1:-}"; case "$m" in ""|/*) ;; *) m="$PWD/$m" ;; esac' \
+          'm="${1:-}"; case "$m" in ""|/*|[A-Za-z]:[\\/]*) ;; *) m="$PWD/$m" ;; esac' \
           "just -f '$root_q/Justfile' -d '$root_q' $run")
       else
         body=$(printf '%s\n' '#!/bin/sh' \
           '# Written by the private shell around this repository (ai-backbone spec 047):' \
           '# its scan for secrets and private names. just publish runs it again.' \
           'top=$(git rev-parse --show-toplevel) || exit 1' \
-          'm="${1:-}"; case "$m" in ""|/*) ;; *) m="$PWD/$m" ;; esac' \
+          'm="${1:-}"; case "$m" in ""|/*|[A-Za-z]:[\\/]*) ;; *) m="$PWD/$m" ;; esac' \
           "just -f '$root_q/Justfile' -d '$root_q' $run")
       fi
       f="$hooks/$h"
