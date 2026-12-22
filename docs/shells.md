@@ -310,6 +310,10 @@ just save shell "chore: what changed"   # the shell's own files, no repository
 just publish shell                 # the shell to its own remote, no repository
 ```
 
+In a group, `just delegate` works only on member repositories. Edit the
+shell's own files directly in its worktree. For a member job, run
+`just delegate <name> "the task"` from the checkout containing `repos/<name>/`.
+
 `just save <name>` also takes the shell's own files that changed (its
 Justfile, `.gitignore`, `AGENTS.md`, `.ai-backbone/`, `docs/rules/` and the
 like) into the shell's commit. `shell` names the shell itself unless a
@@ -337,7 +341,10 @@ publish-on-send promise reads the repository's own `ai-backbone.publish-on-save`
 setting, not the shell's. Publish pushes only
 that repository's current branch to `origin`, after scanning its outgoing commits,
 messages, file and branch names, and tags with the same gate as a single-project
-shell. The private-name lists are both `brain/private-names.txt` for the whole
+shell. When the shell's current branch holds commits `origin` is not known to
+have, the last line gives the unpublished shell commit count. Use
+`just publish shell` to send them unless a project named `shell` takes that name.
+The private-name lists are both `brain/private-names.txt` for the whole
 shell and `brain/<name>/private-names.txt` for that project; either can refuse
 the push without printing the matched value.
 Every repository also carries the shell's own hooks in its `.git` — never a
@@ -530,12 +537,22 @@ just docs-audit              # every repository in repos/* (or this project)
 just docs-audit <name>       # one repository
 ```
 
-A report, never a failure: it prints `file:line` candidates and a count, and
-exits 0 whatever it finds. It reads each repository's `docs/` and README for
-paths that are not there (only those whose first folder is in the repository,
-or that a commit deleted), for `just <recipe>` commands, in backticks or a
-fenced block, that neither the repository's Justfile nor the shell's defines,
-and it reads the repository's `docs/` and, in a group, the shell's
+The report prints `file:line` candidates and a count, and exits 0 whatever it
+finds. The weekly review includes the report when available. The audit reads
+each repository's README, `AGENTS.md`, `CONTRIBUTING.md`, source skills
+(`.agents/skills/*/SKILL.md`) and `docs/`, skipping generated skill copies,
+changelogs, review reports,
+logs and the backlog. In specs it checks only Usage, Current usage and Commands
+sections of done specs.
+
+For commands in backticks or fenced blocks, `checked` means the recipe is
+absent from the repository and shell Justfiles the audit could load. It
+recognises stack examples too. A flag the audit cannot find in a recipe or
+its scripts is `suspected`, as are broken relative links and missing local
+paths. The audit skips generated files and historical sentences while still
+checking other sentences on the same line.
+
+The audit also checks the repository's `docs/` and, in a group, the shell's
 `docs/specs/<name>/` and `brain/<name>/` for notes marked `status: active`
 whose date is older than 60 days and that have not changed in 60 days (by
 their last commit, or their file time when untracked). Each line is a

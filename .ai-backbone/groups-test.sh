@@ -173,8 +173,33 @@ mv repos/shell "$tmp/g68-shell-project"
 just save shell 'chore: tool change 2' >/dev/null 2>&1
 git init -q --bare "$tmp/g48-shell.git"
 git remote add origin "$tmp/g48-shell.git"
+# n-b48df4: publishing a project leaves the shell's commits on this machine.
+g48_branch=$(git symbolic-ref --short HEAD)
+git push -q origin "HEAD~2:refs/heads/$g48_branch"
+out=$(just publish alpha 2>&1); rc=$?
+check "group publish ends with the shell count and command and leaves its remote alone" \
+  '[ "$rc" = 0 ] && [ "$(tail -1 <<<"$out")" = "2 shell commits were not published. Run just publish shell to send them." ] && [ "$(git -C "$tmp/g48-shell.git" rev-parse "$g48_branch")" = "$(git rev-parse HEAD~2)" ]'
+mv "$tmp/g68-shell-project" repos/shell
+out=$(just publish alpha 2>&1); rc=$?
+check "group publish explains a project named shell instead of recommending the wrong command" \
+  '[ "$rc" = 0 ] && [[ "$out" = *"2 shell commits were not published."*"project named shell"* ]] && [[ "$out" != *"just publish shell"* ]]'
+mv repos/shell "$tmp/g68-shell-project"
+git config ai-backbone.local-only true
+out=$(just publish alpha 2>&1); rc=$?
+check "group publish does not count the commits of a local-only shell" \
+  '[ "$rc" = 0 ] && [[ "$out" != *"not published"* ]]'
+git config --unset ai-backbone.local-only
+git update-ref -d "refs/remotes/origin/$g48_branch"
+out=$(just publish alpha 2>&1); rc=$?
+check "group publish counts the commits of a shell branch never sent" \
+  '[ "$rc" = 0 ] && [ "$(tail -1 <<<"$out")" = "$(git rev-list --count HEAD) shell commits were not published. Run just publish shell to send them." ]'
+git fetch -q origin
 g48_alpha_remote=$(git -C "$tmp/g48-alpha.git" rev-parse main)
 g48_beta_remote=$(git -C "$tmp/g48-beta.git" rev-parse main)
+# Git Bash hands git that remote as C:/...; on Windows it is a folder of this
+# machine, so private, and elsewhere git reads it as host C, which nobody vouches for.
+check "a remote written C:/... is a folder of this machine on Windows only" \
+  "'$py' -c \"import os, sys; sys.path.insert(0, sys.argv[1]); import profile_check as p; sys.exit(p.url_visibility('C:/x/s.git') != ('private' if os.name == 'nt' else ''))\" '$root/.ai-backbone'"
 check "just publish shell sends the shell to its own remote and no repository" \
   "just publish shell && [ \"\$(git -C '$tmp/g48-shell.git' rev-parse \"\$(git symbolic-ref --short HEAD)\")\" = \"\$(git rev-parse HEAD)\" ] && [ \"\$(git -C '$tmp/g48-alpha.git' rev-parse main)\" = '$g48_alpha_remote' ] && [ \"\$(git -C '$tmp/g48-beta.git' rev-parse main)\" = '$g48_beta_remote' ]"
 git remote remove origin
@@ -308,6 +333,20 @@ printf 'worker finished\n'
 EOF
 chmod +x "$tmp/f47-bin/group-worker"
 mkdir -p "$tmp/g48-home"
+# A shell worktree carries the member table but no ignored repos/ directory.
+desk="$tmp/g48-desk"
+mkdir -p "$desk"
+cp -R Justfile .ai-backbone "$desk/"
+sed '/^\[repos.beta\]/,$d' .ai-backbone/project.toml > "$desk/.ai-backbone/project.toml"
+refuses_shell_job() {
+  env WORKER=grok WORKER_BIN="$tmp/f47-bin/group-worker" FAKE_GROUP_LOG="$tmp/g48-self" \
+    just --justfile "$desk/Justfile" --working-directory "$desk" delegate "$@" 'edit the desk' > "$tmp/says.out" 2>&1 && return 1
+  grep -qF "delegate only runs on group members. Edit the shell directly" "$tmp/says.out" &&
+    [ ! -e "$tmp/g48-self.cwd" ]
+}
+check "delegate explains an unnamed job in a shell worktree without repos" "refuses_shell_job"
+check "delegate refuses an explicit dot target in a group" "refuses_shell_job ."
+check "delegate says the same for the target shell when no project has that name" "refuses_shell_job shell"
 # beta keeps the stub an older _group-init wrote; the worker must not read it
 # as a rule that sends it back to the shell.
 cp docs/rules/beta.md "$tmp/g48-beta-rules"
@@ -901,6 +940,12 @@ cd "$root" || exit 1
 ( cd "$root" && just new-project "$tmp/g48-helpers" en ) >/dev/null 2>&1
 g48helpers="$tmp/g48-helpers"
 printf 'layout = "group"\n' > "$g48helpers/.ai-backbone/project.toml"
+# The moved Rust fixture needs cargo: without it the fixture's own commit is
+# refused by the lint hook, group-add then refuses the dirty project, and the
+# five checks below fail on a missing [repos.<name>] table, not on what they test.
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "  skipped: cargo is not on PATH, so the moved Rust project's group-add, test, mac-app and group-repair checks did not run"
+else
 g48moved="$tmp/g48-moved-rust"
 ( cd "$root" && just new-project "$g48moved" en ) >/dev/null 2>&1
 cp "$root/.ai-backbone/examples/stack-rust.just" "$g48moved/stack.just"
@@ -959,6 +1004,7 @@ cp "$g48helpers/repos/g48-moved-rust/stack.just" "$tmp/g48-helper-stack.just"
 repair_before=$(git -C "$g48helpers/repos/g48-moved-rust" rev-parse HEAD)
 check "group-repair is idempotent and leaves the commit and both files unchanged" \
   "(cd '$g48helpers' && just group-repair g48-moved-rust) && [ \"\$(git -C '$g48helpers/repos/g48-moved-rust' rev-parse HEAD)\" = '$repair_before' ] && cmp -s '$tmp/g48-helper-Justfile' '$g48helpers/repos/g48-moved-rust/Justfile' && cmp -s '$tmp/g48-helper-stack.just' '$g48helpers/repos/g48-moved-rust/stack.just'"
+fi
 cd "$root" || exit 1
 
 # repo-check (spec 048): a group of fixture repositories, one ready to be public,
@@ -1380,10 +1426,106 @@ check "docs-audit ends with a count and exits 0 though it found candidates" \
   "[ \$da_rc -eq 0 ] && grep -qE '^docs-audit: 5 candidate\(s\) in 1 repositor' '$tmp/da-alpha.out' || { cat '$tmp/da-alpha.out'; false; }"
 check "docs-audit with no name reads every repository of the group" \
   "just docs-audit > '$tmp/da-all.out' 2>&1 && grep -q '^repos/alpha/' '$tmp/da-all.out' && grep -qE '^docs-audit: [0-9]+ candidate\(s\) in [0-9]+ repositories' '$tmp/da-all.out' && ! grep -qE '^docs-audit: [0-9]+ candidate\(s\) in 1 repositor' '$tmp/da-all.out'"
+cp .ai-backbone/project.toml "$tmp/da-project.toml"
+printf 'layout = "forks"\n' > .ai-backbone/project.toml
+check "docs-audit reads one named fork and finds it in the full shell too" \
+  "just docs-audit alpha > '$tmp/da-fork.out' && cmp '$tmp/da-alpha.out' '$tmp/da-fork.out' && just docs-audit > '$tmp/da-forks.out' && grep -q '^repos/alpha/README.md:3:' '$tmp/da-forks.out'"
+cp "$tmp/da-project.toml" .ai-backbone/project.toml
 cd "$root" || exit 1
 mkdir -p "$tmp/da-single/docs"
 git init -q -b main "$tmp/da-single"
 printf 'hello:\n\t@echo hi\n' > "$tmp/da-single/Justfile"
 printf '# single\n\nRun `just hello`, then `just nowhere`. Read `docs/lost.md`.\n' > "$tmp/da-single/README.md"
+da="$tmp/da-single"
+mkdir -p "$da/.ai-backbone/examples" "$da/.ai-backbone/templates" "$da/docs/specs" "$da/docs/reviews" "$da/build" "$da/scripts"
+printf 'example-test:\n\t@echo ok\n' > "$da/.ai-backbone/examples/stack-demo.just"
+printf 'inbox *args:\n\t@python3 .ai-backbone/inbox.py --local {{args}}\n' >> "$da/Justfile"
+printf 'alias ib := inbox\n' >> "$da/Justfile"
+printf 'build *args:\n\t@"{{source_directory()}}/scripts/build.sh" {{args}}\n' >> "$da/Justfile"
+printf 'core-inbox *args:\n\t@"{{source_directory()}}/inbox.py" {{args}}\n' >> "$da/Justfile"
+printf 'print("--new")\n' > "$da/.ai-backbone/inbox.py"
+printf 'echo --release\n' > "$da/scripts/build.sh"
+printf 'template\n' > "$da/.ai-backbone/templates/spec.md"
+printf 'template\n' > "$da/.ai-backbone/templates/audit-lenses.md"
+printf 'guide\n' > "$da/docs/my guide.md"
+printf 'real\n' > "$da/docs/real.md"
+printf 'Run `just missing-spec-readme`.\n' > "$da/docs/specs/README.md"
+cat > "$da/docs/use.md" <<'EOF'
+Run `just inbox --newest` or `just inbox --new` or `just inbox --local`.
+Read `.ai-backbone/flet.sh` and [guide](docs/use.md).
+Run `just example-test`. See `docs/reviews/latest.md` and `build/latest.txt`.
+We removed `just gone`.
+We renamed `docs/earlier.md`.
+It was once called `just ancient`.
+The map is in `src/fleet/absent.py`, and [the guide](missing.md) says more. `just hello` was once called `just stash-all`. Run `just missing-now`.
+See [My Guide](my%20guide.md), [Plain](real.md?plain=1), [us](tel:+123456), `[label](example-only.md)`, and [Missing](titled-missing.md "Title here"), and [open](real.md "unfinished [broken](lost-after.md).
+Run `just build --release`, `just build --bogus-flag`, and `just core-inbox --new`.
+Run `just ib --new` and `just ib --bogus-alias`.
+Run `just hello "fix --dry-run handling"`, `just --working-directory repo hello`, and `just -d repo vanished-after-d`.
+This was removed, e.g. `just old-abbrev`.
+```bash
+just missing-fenced  # replaced old-cmd
+```
+Read `docs/spec.md` and `docs/audit-lenses.md`.
+EOF
+mkdir -p "$da/src" "$da/.agents/skills/delegate" "$da/.claude/skills/delegate"
+printf 'Use `just delagate` and `.ai-backbone/reviw.py`.\n' > "$da/.agents/skills/delegate/SKILL.md"
+printf 'Write it as a recipe, `just custom-run <name>`. Run `just e2e`.\n' >> "$da/.agents/skills/delegate/SKILL.md"
+printf 'Use `just generated-copy`.\n' > "$da/.claude/skills/delegate/SKILL.md"
+printf 'Run `just missing-agent`.\n' > "$da/AGENTS.md"
+printf 'Run `just missing-contrib`.\n' > "$da/CONTRIBUTING.md"
+for file in CHANGELOG backlog routine-log reviews/week; do
+  printf 'Run `just historical`.\n' > "$da/docs/$file.md"
+done
+for state in draft approved done; do
+  cat > "$da/docs/specs/$state.md" <<EOF
+---
+status: $state
+---
+Run \`just historical\`.
+## Usage
+Run \`just missing-usage\`.
+## Commands
+\`\`\`bash
+just missing-command
+\`\`\`
+## Design
+Run \`just historical\`.
+EOF
+done
 check "docs-audit reads a single repository too" \
-  "( cd '$tmp/da-single' && '$py' '$root/.ai-backbone/groups.py' docs-audit ) > '$tmp/da-single.out' 2>&1 && grep -qE '^README.md:3: just nowhere: no Justfile' '$tmp/da-single.out' && grep -qE '^README.md:3: docs/lost.md: path not found' '$tmp/da-single.out' && ! grep -q 'just hello' '$tmp/da-single.out' && grep -qE '^docs-audit: 2 candidate' '$tmp/da-single.out' || { cat '$tmp/da-single.out'; false; }"
+  "( cd '$tmp/da-single' && '$py' '$root/.ai-backbone/groups.py' docs-audit ) > '$tmp/da-single.out' 2>&1 && grep -qE '^README.md:3: just nowhere: no Justfile.*checked' '$tmp/da-single.out' && grep -qE '^README.md:3: docs/lost.md: path not found.*suspected' '$tmp/da-single.out' && ! grep -q 'just hello' '$tmp/da-single.out' || { cat '$tmp/da-single.out'; false; }"
+out48="$tmp/da-single.out"
+check "docs-audit reads agent rules, contributor instructions and source skills only" \
+  "grep -qF 'AGENTS.md:1: just missing-agent:' '$out48' && grep -qF 'CONTRIBUTING.md:1: just missing-contrib:' '$out48' && grep -qF '.agents/skills/delegate/SKILL.md:1: just delagate:' '$out48' && grep -qF '.agents/skills/delegate/SKILL.md:1: .ai-backbone/reviw.py:' '$out48' && ! grep -q 'generated-copy' '$out48'"
+check "docs-audit keeps live sentences on both sides of history" \
+  "grep -qF 'docs/use.md:7: src/fleet/absent.py:' '$out48' && grep -qF 'docs/use.md:7: missing.md:' '$out48' && grep -qF 'docs/use.md:7: just missing-now:' '$out48' && ! grep -q 'stash-all' '$out48'"
+check "docs-audit reports only the flag unknown to both recipe and script" \
+  "grep -qE '^docs/use.md:1: just inbox --newest: .*suspected' '$out48' && [ \$(grep -c 'just inbox' '$out48') -eq 1 ]"
+check "docs-audit resolves source_directory() scripts from both the root and .ai-backbone and checks alias flags" \
+  "grep -qE '^docs/use.md:9: just build --bogus-flag: .*suspected' '$out48' && ! grep -q 'just build --release' '$out48' && ! grep -q 'just core-inbox' '$out48' && grep -qE '^docs/use.md:10: just ib --bogus-alias: .*suspected' '$out48' && ! grep -q 'just ib --new' '$out48'"
+check "docs-audit ignores quoted flags and value-taking just options before the recipe name" \
+  "! grep -q 'just hello --dry-run' '$out48' && ! grep -q 'just repo:' '$out48' && grep -qE '^docs/use.md:11: just vanished-after-d: no Justfile.*checked' '$out48'"
+check "docs-audit keeps fenced commands with history comments and abbreviations in historical sentences" \
+  "grep -qE '^docs/use.md:14: just missing-fenced: no Justfile.*checked' '$out48' && ! grep -q 'just old-abbrev' '$out48'"
+check "docs-audit checks backbone paths, relative links, titled links, queries, schemes, percent-encoding and backticked links" \
+  "grep -qF 'docs/use.md:2: .ai-backbone/flet.sh: path not found' '$out48' && grep -qF 'docs/use.md:2: docs/use.md: path not found' '$out48' && grep -qF 'docs/use.md:8: titled-missing.md: path not found' '$out48' && grep -qF 'docs/use.md:8: lost-after.md: path not found' '$out48' && ! grep -E 'my guide|my%20guide|real\.md|tel:|example-only' '$out48'"
+check "docs-audit checks docs/specs/README.md and only Usage and Commands in done specs" \
+  "grep -qE '^docs/specs/README.md:1: just missing-spec-readme: no Justfile.*checked' '$out48' && grep -q 'done.md:6: just missing-usage' '$out48' && grep -q 'done.md:9: just missing-command' '$out48' && ! grep -E 'historical|draft.md|approved.md' '$out48'"
+check "docs-audit only excuses optional root docs templates, not spec.md" \
+  "grep -qE '^docs/use.md:16: docs/spec.md: path not found.*suspected' '$out48' && ! grep -q 'docs/audit-lenses.md' '$out48'"
+check "stack examples, generated paths and retired names stay quiet" \
+  "! grep -E 'example-test|latest|gone|earlier|ancient' '$out48' && grep -q '^docs-audit: 22 candidate' '$out48' || { cat '$out48'; false; }"
+mkdir -p "$tmp/da-nojust/.ai-backbone/examples"
+printf 'demo:\n\t@echo ok\n' > "$tmp/da-nojust/.ai-backbone/examples/stack-demo.just"
+printf 'Run `just my-recipe`.\n' > "$tmp/da-nojust/README.md"
+check "docs-audit does not flag recipes as checked missing when no Justfile exists" \
+  "( cd '$tmp/da-nojust' && '$py' '$root/.ai-backbone/groups.py' docs-audit ) > '$tmp/da-nojust.out' 2>&1 && ! grep -q 'just my-recipe' '$tmp/da-nojust.out' && grep -q '^docs-audit: 0 candidate' '$tmp/da-nojust.out' || { cat '$tmp/da-nojust.out'; false; }"
+mkdir -p "$tmp/da-sym-real/.ai-backbone" "$tmp/da-sym-shell/.ai-backbone" "$tmp/da-sym-shell/repos"
+printf 'inbox *args:\n\t@python3 .ai-backbone/inbox.py {{args}}\n' > "$tmp/da-sym-real/Justfile"
+printf 'print("--new")\n' > "$tmp/da-sym-real/.ai-backbone/inbox.py"
+printf 'Run `just inbox --new` and `just inbox --bad`.\n' > "$tmp/da-sym-real/README.md"
+printf 'layout = "forks"\n' > "$tmp/da-sym-shell/.ai-backbone/project.toml"
+ln -s "$tmp/da-sym-real" "$tmp/da-sym-shell/repos/linked"
+check "docs-audit scans script flags inside a symlinked repository" \
+  "( cd '$tmp/da-sym-shell' && '$py' '$root/.ai-backbone/groups.py' docs-audit linked ) > '$tmp/da-sym.out' 2>&1 && ! grep -q 'just inbox --new' '$tmp/da-sym.out' && grep -qE '^repos/linked/README.md:1: just inbox --bad: .*suspected' '$tmp/da-sym.out' || { cat '$tmp/da-sym.out'; false; }"
