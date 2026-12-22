@@ -1236,6 +1236,15 @@ check "the group hook finds the gitleaks prek built under LOCALAPPDATA, as on Wi
 fi
 check "a group repository refuses a commit message without its kind" \
   "out=\$(env FAKE_GITLEAKS_LOG='$tmp/gh48-gitleaks.log' PATH='$gh48_path' git -C repos/plain commit -qm 'no kind here' 2>&1); rc=\$?; [ \$rc -ne 0 ] && grep -q 'Start the commit message with its kind' <<<\"\$out\" && [ \"\$(git -C repos/plain rev-list --count HEAD)\" = 2 ]"
+# Git for Windows names the message file C:/... in a linked worktree.
+check "a group repository's commit-msg hook takes a drive path for the absolute path it is" "hook_msg_paths repos/plain"
+git -C repos/plain worktree add -q -b gh48-side "$tmp/gh48-wt" HEAD
+printf 'side\n' >> "$tmp/gh48-wt/app.txt"
+check "a commit in a linked worktree of a group repository passes its hooks" \
+  "env FAKE_GITLEAKS_LOG='$tmp/gh48-gitleaks.log' PATH='$gh48_path' git -C '$tmp/gh48-wt' commit -qam 'feat: from a linked worktree' && [ \"\$(git -C repos/plain log -1 --format=%s gh48-side)\" = 'feat: from a linked worktree' ]"
+git -C repos/plain worktree remove --force "$tmp/gh48-wt"
+check "the message scan refuses a message file it cannot read" \
+  "says 'cannot be read, so it was not scanned' just _publish-scan repos/plain msg '$tmp/gh48-no-msg' && ! just _publish-scan repos/plain msg '$tmp/gh48-no-msg'"
 printf 'leaky\n' >> repos/plain/app.txt
 git -C repos/plain add app.txt
 : > "$tmp/gh48-refuse"
