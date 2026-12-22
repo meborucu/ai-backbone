@@ -1,0 +1,1 @@
+**`just publish` says where the work really went.** "Sent to GitHub." appears only for a GitHub address; any other remote is named by its host, and a remote that is a folder on this machine by its path. A shell that sends to two places names both.
