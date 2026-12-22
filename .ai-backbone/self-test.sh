@@ -1715,6 +1715,10 @@ check "and the brief, the three skills, the pages and the backlog's header say t
 moved "printf -- '- [ ] 2026-01-03, agent: third\n' >> docs/backlog.md"
 was=$(git -C "$hub/bb" rev-parse HEAD)
 check "a note goes to GitHub's cloud on top of what is there, never to main, and the clone's own files are left alone" "says '^  sent +1 note' online just backbone-note 'core.just: to cloud' && says 'to cloud' onhub && says 'agent: third' onhub && ! says 'to cloud' onmainhub && ! grep -q 'to cloud' '$hub/bb/docs/backlog.md' && [ \$(git -C '$hub/bb' rev-parse HEAD) = $was ] && [ -z \"\$(git -C '$hub/bb' status --short)\" ] && [ -z \"\$(git -C '$hub/bb' worktree list | sed 1d)\" ]"
+# Claude Code sets MSYS_NO_PATHCONV=1: native git then read the side checkout's /tmp/... as
+# C:\tmp\..., the commit found nothing to commit, and the note was set aside as refused.
+[ -d "$hub/bb/.git" ] && printf -- '- [ ] 2026-01-03, n-00c0de: path conversion off\n' > "$box"
+check "a note goes out with Git Bash's path conversion off (MSYS_NO_PATHCONV=1), and is not called refused" "says '^sent +1 note' env -u AI_BACKBONE_OFFLINE MSYS_NO_PATHCONV=1 just _notes-send '$(cygpath -m "$hub" 2>/dev/null || printf %s "$hub")/bb' && says 'path conversion off' onhub && [ ! -e '$box' ] && [ ! -e '$hub/bb/.git/ai-backbone-notes-refused' ]"
 check "and every note is told first, once, that the backlog is public" "o=\$(online just backbone-note 'core.just: told so' 2>&1); first=\$(sed -n 1p <<<\"\$o\"); [[ \"\$first\" == '  public  docs/backlog.md is on GitHub for anyone to read, and the line carries no project'* ]] && [ \$(grep -c '^  public ' <<<\"\$o\") -eq 1 ]"
 # What is refused: a file under a project's numbered brain/ folders, an e-mail,
 # a home folder, however they are spelled. The folder names, a pin with an @,
