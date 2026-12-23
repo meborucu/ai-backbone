@@ -188,3 +188,4 @@ prints the last two lines here in the backbone. A report, never an order.
 - 2026-12-22 gate: cloud not promoted — the checks ended failure: suite (macos-latest) cancelled;
 - 2026-12-22 gate: cloud not promoted — the checks ended failure: suite (ubuntu-latest) failure FAIL: twelve agents started in one breath: eight pass and four are refused; suite (macos-latest) cancelled;
 - 2026-12-22 gate: cloud not promoted — the checks ended failure: suite (macos-latest) cancelled;
+- 2026-12-23 gate: cloud not promoted — the checks ended failure: suite (macos-latest) cancelled;
