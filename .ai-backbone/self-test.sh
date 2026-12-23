@@ -1927,7 +1927,7 @@ check "inside the backbone, publish on main is refused and names cloud" "! inbb 
 git -C "$hub/bb" config ai-backbone.publish-on-save true; echo q >> "$hub/bb/README.md"
 check "and a save with publish-on-save saves and pushes nothing" "says 'not sent to GitHub: the backbone.s work travels on cloud' inbb just save 'docs: saved, not pushed' && ! says 'saved, not pushed' git -C '$hub/remote.git' log --format=%s main"
 ( cd "$hub/bb" && git checkout -q -B cloud origin/cloud && git merge -q --no-edit main ) >/dev/null 2>&1
-check "on cloud, publish sends to cloud and nothing reaches main" "says 'Sent to GitHub' inbb just publish && says 'to publish' git -C '$hub/remote.git' log --format=%s cloud && ! says 'to publish' git -C '$hub/remote.git' log --format=%s main"
+check "on cloud, publish sends to cloud and nothing reaches main" "says 'Sent to the folder .*remote\.git' inbb just publish && says 'to publish' git -C '$hub/remote.git' log --format=%s cloud && ! says 'to publish' git -C '$hub/remote.git' log --format=%s main"
 ( cd "$hub/bb" && git checkout -q main && git reset -q --hard origin/main && git config --unset ai-backbone.publish-on-save ) >/dev/null 2>&1
 # A save on main in the backbone puts that commit on cloud too. The remote
 # stays untouched: publish is what sends cloud.
@@ -9796,7 +9796,12 @@ cp .gitignore "$tmp/sh47-gitignore"; grep -v '^repo/$' "$tmp/sh47-gitignore" > .
 check "a shell that does not ignore repo/ refuses to save" "says 'repo/ is not in the shell.s .gitignore' just save 'chore: no' && [ -z \"\$(git diff --cached --name-only)\" ]"
 cp "$tmp/sh47-gitignore" .gitignore
 check "publish sends repo/ to the public remote and the shell to its private one" \
-  "says 'Sent to GitHub' just publish && [ \"\$(git -C '$tmp/sh47-public.git' log -1 --format=%s main)\" = 'feat: four' ] && [ \"\$(git -C '$tmp/sh47-private.git' log -1 --format=%s main)\" = 'docs: the spec alone' ]"
+  "just publish > '$tmp/sh47-sent' 2>&1 && grep -q '^Sent to the folder .*sh47-public\.git' '$tmp/sh47-sent' && grep -q '^Sent to the folder .*sh47-private\.git' '$tmp/sh47-sent' && ! grep -q 'Sent to GitHub' '$tmp/sh47-sent' && [ \"\$(git -C '$tmp/sh47-public.git' log -1 --format=%s main)\" = 'feat: four' ] && [ \"\$(git -C '$tmp/sh47-private.git' log -1 --format=%s main)\" = 'docs: the spec alone' ]"
+# The place is read from the address; nothing is pushed here.
+sent47() { git -C "$tmp/sh47-addr" remote set-url origin "$1" && [ "$(just _sent "$tmp/sh47-addr")" = "$2" ] || { just _sent "$tmp/sh47-addr"; return 1; }; }
+git init -q "$tmp/sh47-addr" && git -C "$tmp/sh47-addr" remote add origin x
+check "publish says GitHub only for a GitHub address, else the host or the folder, and never a token" \
+  "sent47 https://github.com/o/r.git 'Sent to GitHub.' && sent47 git@github.com:o/r.git 'Sent to GitHub.' && sent47 ssh://git@ssh.github.com:443/o/r.git 'Sent to GitHub.' && sent47 https://u:tok@git.example.org:8443/o/r.git 'Sent to git.example.org.' && sent47 git@git.example.org:o/r.git 'Sent to git.example.org.' && sent47 https://github.com.example.org/o/r 'Sent to github.com.example.org.' && sent47 file:///srv/r.git 'Sent to the folder /srv/r.git' && sent47 ../r.git 'Sent to the folder ../r.git' && sent47 C:/r.git 'Sent to the folder C:/r.git'"
 pub=$(git -C "$tmp/sh47-public.git" ls-tree -r --name-only main)
 check "the public remote holds no backbone file, spec or brain/" \
   "grep -qx 'src/app.txt' <<<\"\$pub\" && grep -qx 'Justfile' <<<\"\$pub\" && ! grep -qE '^(\.ai-backbone/|\.agents/|\.claude/|AGENTS\.md|CLAUDE\.md|stack\.just|docs/specs/|brain/)' <<<\"\$pub\""
