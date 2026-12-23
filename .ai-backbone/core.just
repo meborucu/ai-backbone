@@ -7910,7 +7910,8 @@ template-update to="":
     tmp=""; pinned=""
     trap '[ -z "$pinned" ] || rm -rf "$pinned"' EXIT
     if ! src=$(just _backbone 2>/dev/null); then
-      tmp=$(mktemp -d)
+      # The native form, or git clones where bash does not look (MSYS_NO_PATHCONV=1).
+      tmp=$(mktemp -d); tmp=$(cygpath -m "$tmp" 2>/dev/null || printf %s "$tmp")
       # Whole, not shallow: the stable mark is checked against main's history.
       if ! git clone -q https://github.com/yerlytech/ai-backbone.git "$tmp/t" 2>/dev/null; then
         rm -rf "$tmp"
@@ -10965,7 +10966,9 @@ _notes-send src:
     for try in 1 2; do
       [ -d "$lock" ] && touch "$lock" 2>/dev/null
       if ! g fetch -q origin +refs/heads/cloud:refs/remotes/origin/cloud 2>/dev/null; then echo "not sent: GitHub not reachable. $kept"; exit 0; fi
-      wt="$(mktemp -d)/cloud"
+      # Native git and bash must mean one folder: under MSYS_NO_PATHCONV=1 (Claude Code
+      # on Windows) git reads /tmp/... as C:\tmp\..., and the note was called refused.
+      wt=$(mktemp -d); wt="$(cygpath -m "$wt" 2>/dev/null || printf %s "$wt")/cloud"
       if ! g worktree add --detach "$wt" origin/cloud >/dev/null 2>&1; then echo "not sent: a side checkout of $src could not be made (git worktree add). $kept An agent in the backbone looks at why."; exit 0; fi
       f="$wt/docs/backlog.md"; mkdir -p "$wt/docs"
       [ -f "$f" ] || printf '# Backlog\n\nWhat the backbone should do next, one line each, from `just backbone-note` in\nany project and from the scheduled runs. Open lines only: a built line is\nremoved, and the CHANGELOG entry is its record. A line carries a date and an\nid (n-XXXXXX), never a project'"'"'s name: the backbone knows no project (spec 024).\n' > "$f"
