@@ -8210,7 +8210,7 @@ _stable-tree src commit:
     set -euo pipefail
     d=$(mktemp -d)
     git -C "$1" archive "$2" | tar -x -C "$d"
-    echo "$d"
+    cygpath -m "$d" 2>/dev/null || echo "$d"
 
 # Exit 0 when version $1 is newer than version $2
 [positional-arguments]
@@ -9098,8 +9098,9 @@ project-note project text:
     }
     # Where the projects are: as _project-dirs finds them from the backbone,
     # or, with no backbone nearby, from this folder.
+    # In bash's own spelling: it is compared with what _project-dirs prints.
     bb=$(just _backbone 2>/dev/null || true)
-    if [ -n "$bb" ]; then anchor="$bb"; else anchor=$(pwd -P); fi
+    if [ -n "$bb" ]; then bb=$(cd "$bb" && pwd -P); anchor="$bb"; else anchor=$(pwd -P); fi
     base=$(dirname "$anchor")
     up=$(dirname "$base"); [ "$up" != "$base" ] || up=""
     ws=""; [ -n "$up" ] && is_shell "$up" && ws=$(dirname "$up")
@@ -10495,6 +10496,7 @@ _group-names:
     @"$(just _py)" .ai-backbone/groups.py names
 
 # Print the path of a local backbone: AI_BACKBONE, else a sibling ai-backbone up to three levels up. Exit 1 when none.
+# On Windows the answer is C:/..., not /c/...: with MSYS_NO_PATHCONV=1 (Claude Code sets it) native git cannot open the second.
 _backbone:
     #!/usr/bin/env bash
     src="${AI_BACKBONE:-}"
@@ -10504,7 +10506,7 @@ _backbone:
       done
     fi
     [ -n "$src" ] && [ -f "$src/.ai-backbone/manifest.txt" ] || exit 1
-    cd "$src" && pwd -P
+    cd -P "$src" && { pwd -W 2>/dev/null || pwd -P; }
 
 # Bring the local backbone up to date with GitHub (a scheduled agent pushes there). Quiet unless something arrived or is in the way.
 [positional-arguments]
@@ -10963,7 +10965,9 @@ _notes-send src:
     for try in 1 2; do
       [ -d "$lock" ] && touch "$lock" 2>/dev/null
       if ! g fetch -q origin +refs/heads/cloud:refs/remotes/origin/cloud 2>/dev/null; then echo "not sent: GitHub not reachable. $kept"; exit 0; fi
-      wt="$(mktemp -d)/cloud"
+      # Native git and bash must mean one folder: under MSYS_NO_PATHCONV=1 (Claude Code
+      # on Windows) git reads /tmp/... as C:\tmp\..., and the note was called refused.
+      wt=$(mktemp -d); wt="$(cygpath -m "$wt" 2>/dev/null || printf %s "$wt")/cloud"
       if ! g worktree add --detach "$wt" origin/cloud >/dev/null 2>&1; then echo "not sent: a side checkout of $src could not be made (git worktree add). $kept An agent in the backbone looks at why."; exit 0; fi
       f="$wt/docs/backlog.md"; mkdir -p "$wt/docs"
       [ -f "$f" ] || printf '# Backlog\n\nWhat the backbone should do next, one line each, from `just backbone-note` in\nany project and from the scheduled runs. Open lines only: a built line is\nremoved, and the CHANGELOG entry is its record. A line carries a date and an\nid (n-XXXXXX), never a project'"'"'s name: the backbone knows no project (spec 024).\n' > "$f"
