@@ -8215,7 +8215,7 @@ _stable-tree src commit:
     set -euo pipefail
     d=$(mktemp -d)
     git -C "$1" archive "$2" | tar -x -C "$d"
-    echo "$d"
+    cygpath -m "$d" 2>/dev/null || echo "$d"
 
 # Exit 0 when version $1 is newer than version $2
 [positional-arguments]
@@ -9103,8 +9103,9 @@ project-note project text:
     }
     # Where the projects are: as _project-dirs finds them from the backbone,
     # or, with no backbone nearby, from this folder.
+    # In bash's own spelling: it is compared with what _project-dirs prints.
     bb=$(just _backbone 2>/dev/null || true)
-    if [ -n "$bb" ]; then anchor="$bb"; else anchor=$(pwd -P); fi
+    if [ -n "$bb" ]; then bb=$(cd "$bb" && pwd -P); anchor="$bb"; else anchor=$(pwd -P); fi
     base=$(dirname "$anchor")
     up=$(dirname "$base"); [ "$up" != "$base" ] || up=""
     ws=""; [ -n "$up" ] && is_shell "$up" && ws=$(dirname "$up")
@@ -10528,6 +10529,7 @@ _group-names:
     @"$(just _py)" .ai-backbone/groups.py names
 
 # Print the path of a local backbone: AI_BACKBONE, else a sibling ai-backbone up to three levels up. Exit 1 when none.
+# On Windows the answer is C:/..., not /c/...: with MSYS_NO_PATHCONV=1 (Claude Code sets it) native git cannot open the second.
 _backbone:
     #!/usr/bin/env bash
     src="${AI_BACKBONE:-}"
@@ -10537,7 +10539,7 @@ _backbone:
       done
     fi
     [ -n "$src" ] && [ -f "$src/.ai-backbone/manifest.txt" ] || exit 1
-    cd "$src" && pwd -P
+    cd -P "$src" && { pwd -W 2>/dev/null || pwd -P; }
 
 # Bring the local backbone up to date with GitHub (a scheduled agent pushes there). Quiet unless something arrived or is in the way.
 [positional-arguments]

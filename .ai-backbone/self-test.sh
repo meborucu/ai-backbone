@@ -1720,6 +1720,15 @@ check "a note goes to GitHub's cloud on top of what is there, never to main, and
 [ -d "$hub/bb/.git" ] && printf -- '- [ ] 2026-01-03, n-00c0de: path conversion off\n' > "$box"
 check "a note goes out with Git Bash's path conversion off (MSYS_NO_PATHCONV=1), and is not called refused" "says '^sent +1 note' env -u AI_BACKBONE_OFFLINE MSYS_NO_PATHCONV=1 just _notes-send '$(cygpath -m "$hub" 2>/dev/null || printf %s "$hub")/bb' && says 'path conversion off' onhub && [ ! -e '$box' ] && [ ! -e '$hub/bb/.git/ai-backbone-notes-refused' ]"
 check "and every note is told first, once, that the backlog is public" "o=\$(online just backbone-note 'core.just: told so' 2>&1); first=\$(sed -n 1p <<<\"\$o\"); [[ \"\$first\" == '  public  docs/backlog.md is on GitHub for anyone to read, and the line carries no project'* ]] && [ \$(grep -c '^  public ' <<<\"\$o\") -eq 1 ]"
+# Claude Code sets MSYS_NO_PATHCONV=1 on Windows, and native git then cannot open
+# /c/... or /tmp/...: a note was written into the clone's own backlog, and a kept
+# one never left. The suite unsets the variable, so these put it back.
+npc() { online env MSYS_NO_PATHCONV=1 "$@"; }
+check "with Git Bash's path conversion off, native git opens the folder _backbone names" "npc git -C \"\$(npc just _backbone)\" rev-parse --git-dir"
+check "and a note still goes to cloud, not into the clone's own backlog" "says '^  sent +1 note' npc just backbone-note 'core.just: conversion off' && says 'conversion off' onhub && ! grep -q 'conversion off' '$hub/bb/docs/backlog.md' && [ ! -e '$box' ]"
+printf -- '- [ ] 2026-01-03, n-0c0c0c: core.just: kept, conversion off\n' > "$box"
+check "and a kept note goes out with the next project session" "says '^Backbone: sent +1 note' npc just _backbone-refresh \"\$(npc just _backbone)\" && says 'kept, conversion off' onhub && [ ! -e '$box' ]"
+check "and native git reads a file in the folder _stable-tree names" "npc git hash-object \"\$(npc just _stable-tree \"\$(npc just _backbone)\" HEAD)/README.md\""
 # What is refused: a file under a project's numbered brain/ folders, an e-mail,
 # a home folder, however they are spelled. The folder names, a pin with an @,
 # a sandbox path and a git address are the backbone's own words and pass.
