@@ -9101,6 +9101,13 @@ project-note project text:
       if [ "$(basename "$(dirname "$1")")" = repos ] && is_shell "$s"; then vroot="$s"; vrel="brain/$(basename "$1")"
       else vroot="$1"; vrel=brain; fi
     }
+    # Whether git ignores $vrel/$1. Git gets C:/... on Windows: with
+    # MSYS_NO_PATHCONV=1 (Claude Code sets it) it cannot open /c/... . The
+    # folders themselves stay in bash's spelling: they are compared below.
+    ignored() {
+      local r; r=$(cd -P "$vroot" && { pwd -W 2>/dev/null || pwd -P; }) || return 1
+      git -C "$r" check-ignore -q "$vrel/$1" 2>/dev/null
+    }
     # Where the projects are: as _project-dirs finds them from the backbone,
     # or, with no backbone nearby, from this folder.
     # In bash's own spelling: it is compared with what _project-dirs prints.
@@ -9147,7 +9154,7 @@ project-note project text:
     # Only where git ignores it: a note in a folder the project (or, for a
     # repository of a shell, the shell) commits would reach GitHub.
     vault "$to"
-    if ! git -C "$vroot" check-ignore -q "$vrel/notes-from-projects.md" 2>/dev/null; then
+    if ! ignored notes-from-projects.md; then
       who=$(name_of "$to"); [ "$vroot" = "$to" ] || who="The shell of $who ($vroot)"
       echo "$who does not keep $vrel/ out of git, so a note there could be committed. Nothing was written."; exit 1
     fi
@@ -9178,7 +9185,7 @@ project-note project text:
     today=$(date +%Y-%m-%d)
     printf -- '- [ ] %s, from %s: %s\n' "$today" "$me" "$text" >> "$inbox"
     vault "$here"
-    if [ -d "$vroot/$vrel" ] && git -C "$vroot" check-ignore -q "$vrel/notes-to-projects.md" 2>/dev/null; then
+    if [ -d "$vroot/$vrel" ] && ignored notes-to-projects.md; then
       printf -- '- %s, to %s: %s\n' "$today" "$(name_of "$to")" "$text" >> "$vroot/$vrel/notes-to-projects.md"
     fi
     echo "Left for $(name_of "$to"): its next just session-start shows it ($inbox)."

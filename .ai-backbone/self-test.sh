@@ -4590,6 +4590,10 @@ check "and the folder names the one meant" "pnote beta-co w && grep -q ', from a
 # never its public backlog (spec 026).
 git -C "$pn/ai-backbone" init -q; printf 'brain/\n' > "$pn/ai-backbone/.gitignore"
 check "project-note reaches the backbone folder, into its brain/" "pnote ai-backbone 'the task is done' && grep -q ', from alpha: the task is done\$' '$pn/ai-backbone/brain/notes-from-projects.md'"
+# Claude Code sets MSYS_NO_PATHCONV=1 on Windows, and native git then cannot open
+# /c/...: every project was said not to keep brain/ out of git. The suite unsets it.
+check "with Git Bash's path conversion off, a note and the sender's record are still written" "MSYS_NO_PATHCONV=1 pnote beta-co 'conversion off' && grep -q ', from alpha: conversion off\$' '$inbox' && grep -q ': conversion off\$' '$pn/alpha/brain/notes-to-projects.md'"
+perl -ni -e 'print unless /conversion off/' "$inbox"
 # A note that lands while a session works is shown by the next save or
 # session-end, once, and session-start marks what it showed (spec 026).
 ( cd "$pn/beta-co" && just session-start >/dev/null 2>&1 )
@@ -4622,6 +4626,8 @@ d=$(date +%Y-%m-%d)
 check "from a single project, a note to a group shell's repository lands in the shell's brain/<name>/" "gnote '$pg/solo-app' kestrel 'from the single one' && grep -qx -- '- \\[ \\] $d, from solo-app: from the single one' '$pg/grp/brain/kestrel/notes-from-projects.md' && grep -q '^# Notes from other projects' '$pg/grp/brain/kestrel/notes-from-projects.md' && [ ! -e '$pg/grp/repos/kestrel/brain' ] && grep -q ', to kestrel: from the single one\$' '$pg/solo-app/brain/notes-to-projects.md'"
 check "from one group repository to its sibling, in that project's brain_lang, with the sender's record in its own brain/<name>/" "gnote '$pg/grp/repos/kestrel' osprey 'sibling in the shell' && grep -qx -- '- \\[ \\] $d, from kestrel: sibling in the shell' '$pg/grp/brain/osprey/notes-from-projects.md' && grep -q '^# Diğer projelerden notlar' '$pg/grp/brain/osprey/notes-from-projects.md' && grep -q ', to osprey: sibling in the shell\$' '$pg/grp/brain/kestrel/notes-to-projects.md' && [ ! -e '$pg/grp/brain/notes-to-projects.md' ] && [ -z \"\$(git -C '$pg/grp' status --porcelain)\" ]"
 check "from a group repository to a single project, the sender named by the repository, never the shell" "gnote '$pg/grp/repos/osprey' solo-app 'to the single one' && grep -qx -- '- \\[ \\] $d, from osprey: to the single one' '$pg/solo-app/brain/notes-from-projects.md'"
+check "and between a shell's repositories with path conversion off, the record too" "MSYS_NO_PATHCONV=1 gnote '$pg/grp/repos/osprey' kestrel 'conversion off' && grep -q ', from osprey: conversion off\$' '$pg/grp/brain/kestrel/notes-from-projects.md' && grep -q ', to kestrel: conversion off\$' '$pg/grp/brain/osprey/notes-to-projects.md'"
+perl -ni -e 'print unless /conversion off/' "$pg/grp/brain/kestrel/notes-from-projects.md"
 check "a forks shell's repository is found too" "gnote '$pg/solo-app' heron 'to the fork' && grep -q ', from solo-app: to the fork\$' '$pg/frk/brain/heron/notes-from-projects.md'"
 check "the receiving repository's session-start shows its open notes, and only its own" "o=\$(cd '$pg/grp/repos/kestrel' && just session-start 2>&1); grep -q '^=== NOTES FROM OTHER PROJECTS for kestrel (1 open, oldest first) ===' <<<\"\$o\" && grep -q 'from solo-app: from the single one' <<<\"\$o\" && ! grep -q 'sibling in the shell' <<<\"\$o\" && o2=\$(cd '$pg/grp/repos/osprey' && just session-start 2>&1) && grep -q 'from kestrel: sibling in the shell' <<<\"\$o2\" && ! grep -q 'from the single one' <<<\"\$o2\""
 git init -q -b main "$pg/frk/repos/osprey"
