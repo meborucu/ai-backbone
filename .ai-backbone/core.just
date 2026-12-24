@@ -5615,7 +5615,9 @@ _publish-forks:
     else
       echo "  the shell has no remote of its own: its notes stay on this machine"
     fi
-    just _msg published
+    set --
+    while IFS= read -r name; do set -- "$@" "repos/$name"; done <<< "$names"
+    just _sent "$@" .
 
 # Save your work on this machine (git commit). With paths, only those: just save "fix: x" src/a.rs
 [group('safety')]
@@ -6078,7 +6080,7 @@ publish name="":
       just _publish-scan . range || exit 1
     fi
     git push -q -u origin HEAD --follow-tags
-    just _msg published
+    just _sent .
     # "The checks start now" is a promise, and where the checks are switched off
     # on GitHub it was untrue on every publish: three of the maintainer's four
     # repositories had them off on 2026-09-19 (measured). Nothing is said there
@@ -6143,7 +6145,7 @@ _publish-group name:
     just _publish-scan "$code" range
     git -C "$code" push -q -u origin HEAD --follow-tags
     echo "  project $1 ($branch) -> origin"
-    just _msg published
+    just _sent "$code"
     # Compare only the branch that publish shell would send, without fetching.
     # Quiet where publish shell itself refuses: a local-only shell, a worker's branch.
     [ -e .git ] && git remote get-url origin >/dev/null 2>&1 || exit 0
@@ -6196,7 +6198,7 @@ _publish-shell:
     else
       echo "  the shell has no remote of its own: its specs and notes stay on this machine"
     fi
-    just _msg published
+    just _sent "$code" .
     if [ -d "$code/.github/workflows" ]; then echo "The checks start now. In a minute: just ci"; fi
 
 # The scan before anything of a shell's repo/ leaves (spec 047): secrets, and
@@ -6290,6 +6292,8 @@ _publish-scan dir mode arg="":
         { printf '\001C staged\n\001D\n'; g diff --cached "${diffs[@]}"
           printf '\001B\n%s\n' "$(g symbolic-ref -q --short HEAD 2>/dev/null || true)"; } > "$stream" ;;
       msg)
+        # A file it cannot read is a message nobody scanned: refuse, never pass.
+        [ -r "$arg" ] || { echo "Not committed: the commit message file ${arg:-(none)} cannot be read, so it was not scanned."; exit 1; }
         { printf '\001M\n'; grep -v '^#' "$arg" 2>/dev/null || true; } > "$stream" ;;
       history)
         SCAN_NAMES=""; SCAN_GENERIC=""
@@ -6488,14 +6492,14 @@ _shell-hooks dir="":
           '# carries a .pre-commit-config.yaml. Before a push: the publish scan,' \
           '# which just publish runs again.' \
           'top=$(git rev-parse --show-toplevel) || exit 1' \
-          'm="${1:-}"; case "$m" in ""|/*) ;; *) m="$PWD/$m" ;; esac' \
+          'm="${1:-}"; case "$m" in ""|/*|[A-Za-z]:[\\/]*) ;; *) m="$PWD/$m" ;; esac' \
           "just -f '$root_q/Justfile' -d '$root_q' $run")
       else
         body=$(printf '%s\n' '#!/bin/sh' \
           '# Written by the private shell around this repository (ai-backbone spec 047):' \
           '# its scan for secrets and private names. just publish runs it again.' \
           'top=$(git rev-parse --show-toplevel) || exit 1' \
-          'm="${1:-}"; case "$m" in ""|/*) ;; *) m="$PWD/$m" ;; esac' \
+          'm="${1:-}"; case "$m" in ""|/*|[A-Za-z]:[\\/]*) ;; *) m="$PWD/$m" ;; esac' \
           "just -f '$root_q/Justfile' -d '$root_q' $run")
       fi
       f="$hooks/$h"
@@ -7908,7 +7912,8 @@ template-update to="":
     tmp=""; pinned=""
     trap '[ -z "$pinned" ] || rm -rf "$pinned"' EXIT
     if ! src=$(just _backbone 2>/dev/null); then
-      tmp=$(mktemp -d)
+      # The native form, or git clones where bash does not look (MSYS_NO_PATHCONV=1).
+      tmp=$(mktemp -d); tmp=$(cygpath -m "$tmp" 2>/dev/null || printf %s "$tmp")
       # Whole, not shallow: the stable mark is checked against main's history.
       if ! git clone -q https://github.com/yerlytech/ai-backbone.git "$tmp/t" 2>/dev/null; then
         rm -rf "$tmp"
@@ -9362,6 +9367,8 @@ _msg key:
         create-repo)    echo 'GitHub hesabında özel bir depo açılsın mı? [e/H] '; exit 0 ;;
         nothing-sent)   echo 'Hiçbir şey gönderilmedi.'; exit 0 ;;
         published)      echo "GitHub'a gönderildi."; exit 0 ;;
+        published-host) echo '%s adresine gönderildi.'; exit 0 ;;
+        published-folder) echo 'Şu klasöre gönderildi: %s'; exit 0 ;;
       esac
     fi
     case "$1" in
@@ -9386,8 +9393,34 @@ _msg key:
       create-repo)    echo 'Create a private repo under your GitHub account? [y/N] ' ;;
       nothing-sent)   echo 'Nothing sent.' ;;
       published)      echo 'Sent to GitHub.' ;;
+      published-host) echo 'Sent to %s.' ;;
+      published-folder) echo 'Sent to the folder %s' ;;
       *)              echo "$1" ;;
     esac
+
+# Where a publish went, read from the address each repository named pushes to:
+# GitHub, another host, or a folder on this machine. The same place is said
+# once. Only the host of an address is printed: the rest can hold a token.
+[positional-arguments]
+_sent *dirs:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for d in "$@"; do
+      url=$(git -C "$d" remote get-url --push origin 2>/dev/null) || continue
+      host=""
+      case "$url" in
+        file://*)        url=${url#file://} ;;
+        *://*)           host=${url#*://}; host=${host%%/*}; host=${host##*@}; host=${host%:[0-9]*} ;;
+        [A-Za-z]:[/\\]*) ;;                       # C:/..., a Windows folder
+        *:*)             host=${url%%:*}           # git@host:owner/repo
+                         case "$host" in */*) host="" ;; *) host=${host##*@} ;; esac ;;
+      esac
+      case "$host" in
+        "")                          printf "$(just _msg published-folder)\n" "$url" ;;
+        github.com|ssh.github.com)   just _msg published ;;
+        *)                           printf "$(just _msg published-host)\n" "$host" ;;
+      esac
+    done | awk '!seen[$0]++'
 
 # Print every visible root entry that the layout does not allow (docs/01-getting-started.md, "What goes where"). Empty when tidy.
 #

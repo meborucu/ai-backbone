@@ -1715,6 +1715,10 @@ check "and the brief, the three skills, the pages and the backlog's header say t
 moved "printf -- '- [ ] 2026-01-03, agent: third\n' >> docs/backlog.md"
 was=$(git -C "$hub/bb" rev-parse HEAD)
 check "a note goes to GitHub's cloud on top of what is there, never to main, and the clone's own files are left alone" "says '^  sent +1 note' online just backbone-note 'core.just: to cloud' && says 'to cloud' onhub && says 'agent: third' onhub && ! says 'to cloud' onmainhub && ! grep -q 'to cloud' '$hub/bb/docs/backlog.md' && [ \$(git -C '$hub/bb' rev-parse HEAD) = $was ] && [ -z \"\$(git -C '$hub/bb' status --short)\" ] && [ -z \"\$(git -C '$hub/bb' worktree list | sed 1d)\" ]"
+# Claude Code sets MSYS_NO_PATHCONV=1: native git then read the side checkout's /tmp/... as
+# C:\tmp\..., the commit found nothing to commit, and the note was set aside as refused.
+[ -d "$hub/bb/.git" ] && printf -- '- [ ] 2026-01-03, n-00c0de: path conversion off\n' > "$box"
+check "a note goes out with Git Bash's path conversion off (MSYS_NO_PATHCONV=1), and is not called refused" "says '^sent +1 note' env -u AI_BACKBONE_OFFLINE MSYS_NO_PATHCONV=1 just _notes-send '$(cygpath -m "$hub" 2>/dev/null || printf %s "$hub")/bb' && says 'path conversion off' onhub && [ ! -e '$box' ] && [ ! -e '$hub/bb/.git/ai-backbone-notes-refused' ]"
 check "and every note is told first, once, that the backlog is public" "o=\$(online just backbone-note 'core.just: told so' 2>&1); first=\$(sed -n 1p <<<\"\$o\"); [[ \"\$first\" == '  public  docs/backlog.md is on GitHub for anyone to read, and the line carries no project'* ]] && [ \$(grep -c '^  public ' <<<\"\$o\") -eq 1 ]"
 # Claude Code sets MSYS_NO_PATHCONV=1 on Windows, and native git then cannot open
 # /c/... or /tmp/...: a note was written into the clone's own backlog, and a kept
@@ -1932,7 +1936,7 @@ check "inside the backbone, publish on main is refused and names cloud" "! inbb 
 git -C "$hub/bb" config ai-backbone.publish-on-save true; echo q >> "$hub/bb/README.md"
 check "and a save with publish-on-save saves and pushes nothing" "says 'not sent to GitHub: the backbone.s work travels on cloud' inbb just save 'docs: saved, not pushed' && ! says 'saved, not pushed' git -C '$hub/remote.git' log --format=%s main"
 ( cd "$hub/bb" && git checkout -q -B cloud origin/cloud && git merge -q --no-edit main ) >/dev/null 2>&1
-check "on cloud, publish sends to cloud and nothing reaches main" "says 'Sent to GitHub' inbb just publish && says 'to publish' git -C '$hub/remote.git' log --format=%s cloud && ! says 'to publish' git -C '$hub/remote.git' log --format=%s main"
+check "on cloud, publish sends to cloud and nothing reaches main" "says 'Sent to the folder .*remote\.git' inbb just publish && says 'to publish' git -C '$hub/remote.git' log --format=%s cloud && ! says 'to publish' git -C '$hub/remote.git' log --format=%s main"
 ( cd "$hub/bb" && git checkout -q main && git reset -q --hard origin/main && git config --unset ai-backbone.publish-on-save ) >/dev/null 2>&1
 # A save on main in the backbone puts that commit on cloud too. The remote
 # stays untouched: publish is what sends cloud.
@@ -9691,6 +9695,23 @@ printf 'pwd -P > "%s/sh47-ran-in"\ntest ! -e FAIL\n' "$tmp" > repo/run-tests.sh
 git init -q --bare -b main "$tmp/sh47-public.git" && git -C repo remote add origin "$tmp/sh47-public.git"
 git init -q --bare -b main "$tmp/sh47-private.git" && git remote add origin "$tmp/sh47-private.git"
 just save "chore: a shell around repo/" >/dev/null 2>&1
+# The message file git names to a commit-msg hook: relative, or absolute from a
+# linked worktree, which Git for Windows writes as C:/... (a stand-in just prints
+# the path a stub hands on). The group stub in groups-test.sh is read by it too.
+mkdir -p "$tmp/hookmsg-bin"
+printf '#!/bin/sh\nfor a; do last=$a; done\nprintf "%%s\\n" "$last"\n' > "$tmp/hookmsg-bin/just"; chmod +x "$tmp/hookmsg-bin/just"
+hook_msg_paths() {
+  local p got
+  for p in 'C:/a/msg' 'C:\a\msg' /a/msg .git/msg; do
+    got=$(cd "$1" && PATH="$tmp/hookmsg-bin:$PATH" .git/hooks/commit-msg "$p" | sort -u)
+    case "$p" in
+      .git/*) case "$got" in */"$p") continue ;; esac ;;
+      *) [ "$got" != "$p" ] || continue ;;
+    esac
+    printf 'given %s, the hook hands on %s\n' "$p" "$got"; return 1
+  done
+}
+check "repo/'s commit-msg hook takes a drive path for the absolute path it is" "just _shell-hooks && hook_msg_paths repo"
 check "layout = \"shell\" puts the code in repo/" "[ \"\$(just _code-dir)\" = repo ]"
 check "the test recipe runs inside repo/" "just test && [ \"\$(cat '$tmp/sh47-ran-in')\" = \"\$(cd repo && pwd -P)\" ]"
 cp stack.just "$tmp/sh47-stack"; cp "$root/.ai-backbone/examples/stack-rust.just" stack.just; touch repo/Cargo.toml
@@ -9784,7 +9805,12 @@ cp .gitignore "$tmp/sh47-gitignore"; grep -v '^repo/$' "$tmp/sh47-gitignore" > .
 check "a shell that does not ignore repo/ refuses to save" "says 'repo/ is not in the shell.s .gitignore' just save 'chore: no' && [ -z \"\$(git diff --cached --name-only)\" ]"
 cp "$tmp/sh47-gitignore" .gitignore
 check "publish sends repo/ to the public remote and the shell to its private one" \
-  "says 'Sent to GitHub' just publish && [ \"\$(git -C '$tmp/sh47-public.git' log -1 --format=%s main)\" = 'feat: four' ] && [ \"\$(git -C '$tmp/sh47-private.git' log -1 --format=%s main)\" = 'docs: the spec alone' ]"
+  "just publish > '$tmp/sh47-sent' 2>&1 && grep -q '^Sent to the folder .*sh47-public\.git' '$tmp/sh47-sent' && grep -q '^Sent to the folder .*sh47-private\.git' '$tmp/sh47-sent' && ! grep -q 'Sent to GitHub' '$tmp/sh47-sent' && [ \"\$(git -C '$tmp/sh47-public.git' log -1 --format=%s main)\" = 'feat: four' ] && [ \"\$(git -C '$tmp/sh47-private.git' log -1 --format=%s main)\" = 'docs: the spec alone' ]"
+# The place is read from the address; nothing is pushed here.
+sent47() { git -C "$tmp/sh47-addr" remote set-url origin "$1" && [ "$(just _sent "$tmp/sh47-addr")" = "$2" ] || { just _sent "$tmp/sh47-addr"; return 1; }; }
+git init -q "$tmp/sh47-addr" && git -C "$tmp/sh47-addr" remote add origin x
+check "publish says GitHub only for a GitHub address, else the host or the folder, and never a token" \
+  "sent47 https://github.com/o/r.git 'Sent to GitHub.' && sent47 git@github.com:o/r.git 'Sent to GitHub.' && sent47 ssh://git@ssh.github.com:443/o/r.git 'Sent to GitHub.' && sent47 https://u:tok@git.example.org:8443/o/r.git 'Sent to git.example.org.' && sent47 git@git.example.org:o/r.git 'Sent to git.example.org.' && sent47 https://github.com.example.org/o/r 'Sent to github.com.example.org.' && sent47 file:///srv/r.git 'Sent to the folder /srv/r.git' && sent47 ../r.git 'Sent to the folder ../r.git' && sent47 C:/r.git 'Sent to the folder C:/r.git'"
 pub=$(git -C "$tmp/sh47-public.git" ls-tree -r --name-only main)
 check "the public remote holds no backbone file, spec or brain/" \
   "grep -qx 'src/app.txt' <<<\"\$pub\" && grep -qx 'Justfile' <<<\"\$pub\" && ! grep -qE '^(\.ai-backbone/|\.agents/|\.claude/|AGENTS\.md|CLAUDE\.md|stack\.just|docs/specs/|brain/)' <<<\"\$pub\""
