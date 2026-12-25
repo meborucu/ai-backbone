@@ -1067,7 +1067,19 @@ for i in $(seq 1 12); do
   cap_pids="$cap_pids $!"
 done
 for cap_pid in $cap_pids; do suite_wait "$cap_pid" 60; done
-check "twelve agents started in one breath: eight pass and four are refused" "[ \$(grep -l deny '$hk'/p*.out | wc -l | tr -d ' ') -eq 4 ] && [ \$(wc -l < '$hk/ai-backbone-agents/s12/started' | tr -d ' ') -eq 8 ]"
+# Counts said first, so a red check shows them (n-184565).
+cap_split() { local no yes; no=$(cat "$hk/$1"*.out | grep -c deny); yes=$(wc -l < "$hk/ai-backbone-agents/$2/started" | tr -d ' '); echo "refused $no, counted $yes"; cat "$hk/$1"*.out | grep -v deny; [ "$no" -eq 4 ] && [ "$yes" -eq 8 ]; }
+check "twelve agents started in one breath: eight pass and four are refused" "cap_split p s12"
+# The mkdir of Ubuntu 26.04 (uutils 0.10.0) can exit 0 for a folder another call
+# has just made. This one always does, so a lock that trusts mkdir fails every time.
+mkdir -p "$hk/bin"; printf '#!/bin/sh\n"%s" "$@" 2>/dev/null; for d do :; done; [ -d "$d" ]\n' "$(command -v mkdir)" > "$hk/bin/mkdir"; chmod +x "$hk/bin/mkdir"
+cap_pids=""
+for i in $(seq 1 12); do
+  ( PATH="$hk/bin:$PATH" hcall s14 Agent u$i > "$hk/u$i.out" 2>&1 ) &
+  cap_pids="$cap_pids $!"
+done
+for cap_pid in $cap_pids; do suite_wait "$cap_pid" 60; done
+check "and the same with a mkdir that says yes to a folder already there" "cap_split u s14"
 echo 4 > "$hk/ai-backbone-agents/today-cap"
 for i in 1 2 3 4; do hcall s13 Agent q$i >/dev/null; done
 check "the day's number holds in the hook, under the machine's setting" "says 'the cap is 4' hcall s13 Agent q5"

@@ -38,37 +38,38 @@ id=$(field tool_use_id)
 # (measured in review). The count is taken under a lock. A dead holder's lock
 # is taken; a live one is waited for. A call that never gets the lock is
 # refused and not counted. Giving the lock up after two seconds, and removing
-# it on the way out, let a slow runner admit more than eight.
+# it on the way out, let a slow runner admit more than eight. The lock is a file
+# the shell itself creates with noclobber (O_EXCL), not a folder: the mkdir of
+# Ubuntu 26.04 (uutils 0.10.0) can exit 0 for a folder another call has just made,
+# and two holders then read the same count (measured 2026-12-26).
+lock="$dir/lock.pid"
 owned=0
 release_lock() {
   [ "${owned:-0}" = 1 ] || return 0
   [ -n "${dir:-}" ] || return 0
-  pid=$(tr -d ' \n\r' < "$dir/lock/pid" 2>/dev/null || true)
+  pid=$(tr -d ' \n\r' 2>/dev/null < "$lock" || true)
   [ "$pid" = "$$" ] || return 0
-  rm -rf "$dir/lock" 2>/dev/null || true
+  rm -f "$lock" 2>/dev/null || true
 }
 trap release_lock EXIT
 empty_for=0
 waited=0
 while [ "$owned" -eq 0 ]; do
-  if mkdir "$dir/lock" 2>/dev/null; then
-    if printf '%s\n' "$$" > "$dir/lock/pid"; then owned=1; break; fi
-    rm -rf "$dir/lock" 2>/dev/null || true
-  fi
-  holder=$(tr -d ' \n\r' < "$dir/lock/pid" 2>/dev/null || true)
+  if ( set -C; printf '%s\n' "$$" > "$lock" ) 2>/dev/null; then owned=1; break; fi
+  holder=$(tr -d ' \n\r' 2>/dev/null < "$lock" || true)
   case "$holder" in
     ""|*[!0-9]*)
       empty_for=$((empty_for + 1))
       if [ "$empty_for" -gt 100 ]; then
-        rm -rf "$dir/lock" 2>/dev/null || true
+        rm -f "$lock" 2>/dev/null || true
         empty_for=0
       fi
       ;;
     *)
       empty_for=0
       if ! kill -0 "$holder" 2>/dev/null; then
-        now=$(tr -d ' \n\r' < "$dir/lock/pid" 2>/dev/null || true)
-        if [ "$now" = "$holder" ]; then rm -rf "$dir/lock" 2>/dev/null || true; fi
+        now=$(tr -d ' \n\r' 2>/dev/null < "$lock" || true)
+        if [ "$now" = "$holder" ]; then rm -f "$lock" 2>/dev/null || true; fi
       fi
       ;;
   esac
