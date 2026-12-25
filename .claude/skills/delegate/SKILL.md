@@ -69,7 +69,11 @@ With `WORKER` set to `grok`, `claude`, `opencode`, `kimi` or `agy`, this session
    off). At most three cargo builds run at once (`DELEGATE_BUILD_CAP` changes
    the cap), the workers' own and the fleet's gates together: a `cargo` first on
    their PATH holds a slot while it builds, tests or runs, and a build past the
-   cap waits and says so. A job that is thinking or writing docs holds none. A
+   cap waits and says so. When the processes under a slot have used no CPU for
+   15 minutes (`DELEGATE_BUILD_IDLE_MINUTES`; 0 turns it off), a build that
+   waits says their pid and folder, once; nothing is stopped, so look and end it
+   yourself. A build waiting inside Linux's sandbox cannot see the others and
+   does not say it. A job that is thinking or writing docs holds none. A
    worker that is not Claude and whose shell finds another `cargo` first holds a
    slot for its whole job, and only such a job is refused at the cap. A `cargo`
    called by its full path is not counted. `DELEGATE_WAIT=1` waits and retries
