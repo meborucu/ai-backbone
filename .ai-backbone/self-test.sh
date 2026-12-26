@@ -802,7 +802,7 @@ check "and every kind of commit message that save accepts" "kinds_named"
 # Turkish one themselves, the way a person's shell does.
 check "recipes match [a-z] in the C collation, whatever the machine's language" \
   "[ \"\$(env -u LC_ALL LC_COLLATE=tr_TR.UTF-8 just --evaluate LC_COLLATE)\" = C ]"
-if locale -a 2>/dev/null | grep -iE '^tr_TR\.utf-?8$' >/dev/null; then
+if grep -qiE '^tr_TR\.utf-?8$' <<< "$(locale -a 2>/dev/null)"; then
   check "and with a Turkish locale the swift layer is still found" \
     "[[ \" \$(env -u LC_ALL LC_COLLATE=tr_TR.UTF-8 just _examples '$root' stack) \" == *' swift '* ]]"
 else
