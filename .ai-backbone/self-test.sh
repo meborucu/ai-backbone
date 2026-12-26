@@ -6854,20 +6854,33 @@ check "the preamble claude receives says a worker closes what it opens" \
 # has its worker told so. A hook that is commented out is no rule, and the
 # brief is then the same text without that line (only the clock may differ).
 d_credit="Commit messages here carry no credit line: no Co-Authored-By, no Signed-off-by, no 'Generated with'."
+# NAME FILE FORMAT [ARGS]: a project whose hook file FILE is that printf.
 d_credit_run() {
-  d_new "$1"
-  printf 'repos:\n  - repo: local\n    hooks:\n%s      - id: no-credit-trailers\n%s        entry: just _trailer-check\n' "$2" "$2" > "$dproj/.pre-commit-config.yaml"
-  git -C "$dproj" add .pre-commit-config.yaml
+  local name=$1 file=$2; shift 2
+  d_new "$name"
+  # shellcheck disable=SC2059
+  printf "$@" > "$dproj/$file"
+  git -C "$dproj" add "$file"
   git -C "$dproj" commit -qm "chore: hooks"
   d_run ok claude "" delegate "add a line"
-  sed 's/^Time: started [0-9:]*/Time: started/' "$dprompt" > "$tmp/delegate-$1.brief"
+  sed 's/^Time: started [0-9:]*/Time: started/' "$dprompt" > "$tmp/delegate-$name.brief"
 }
-d_credit_run creditrule ""
+d_credit_yaml='repos:\n  - repo: local\n    hooks:\n%s      - id: no-credit-trailers\n%s        entry: just _trailer-check\n'
+d_credit_run creditrule .pre-commit-config.yaml "$d_credit_yaml" "" ""
 check "in a project whose hook refuses credit lines, the brief says to leave them out, once (n-28b52e)" \
   "[ \$d_rc -eq 0 ] && [ \"\$(grep -cFx \"\$d_credit\" '$tmp/delegate-creditrule.brief')\" = 1 ]"
-d_credit_run creditnone "# "
+d_credit_run creditnone .pre-commit-config.yaml "$d_credit_yaml" "# " "# "
 check "in a project without that rule the brief has no such line and is otherwise the same" \
   "[ \$d_rc -eq 0 ] && grep -q 'Read AGENTS.md' '$tmp/delegate-creditnone.brief' && ! grep -qi 'credit line' '$tmp/delegate-creditnone.brief' && grep -vFx \"\$d_credit\" '$tmp/delegate-creditrule.brief' | cmp -s - '$tmp/delegate-creditnone.brief'"
+d_credit_run credittoml prek.toml '[[repos]]\nrepo = "local"\n[[repos.hooks]]\nid = "one-name"\nentry = "just _trailer-check"\n'
+check "the rule is read from a prek.toml too" \
+  "[ \$d_rc -eq 0 ] && [ \"\$(grep -cFx \"\$d_credit\" '$tmp/delegate-credittoml.brief')\" = 1 ]"
+d_credit_run credityml .pre-commit-config.yml 'repos:\n  - repo: local\n    hooks:\n      - {id: no-credit-trailers, language: system}\n'
+check "and from a .pre-commit-config.yml with the hook written on one line" \
+  "[ \$d_rc -eq 0 ] && [ \"\$(grep -cFx \"\$d_credit\" '$tmp/delegate-credityml.brief')\" = 1 ]"
+d_credit_run creditcomment .pre-commit-config.yaml 'repos:\n  - repo: local\n    hooks:\n      - id: lint\n        entry: just lint # not _trailer-check\n'
+check "a comment behind another hook's entry is no rule" \
+  "[ \$d_rc -eq 0 ] && grep -q 'Read AGENTS.md' '$tmp/delegate-creditcomment.brief' && ! grep -qi 'credit line' '$tmp/delegate-creditcomment.brief'"
 d_new running
 env -u WORKER HOME="$dhome" PATH="$dbin:$PATH" FAKE_WORKER_PROMPT="$dprompt" FAKE_WORKER_MODE=slow FAKE_WORKER_GO="$dgo" \
   WORKER=grok just -f "$root/Justfile" -d "$dproj" delegate "wait here" > "$tmp/delegate-bg.out" 2>&1 &

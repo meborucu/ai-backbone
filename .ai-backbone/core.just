@@ -3382,7 +3382,9 @@ delegate task="" fork-task="": (_requires-wsl "delegate")
     # A project that refuses credit lines says so with its commit-msg hook
     # (n-28b52e). Read from the hook, never from prose; without it, no line.
     credit_line=""
-    if grep -qE "^[[:space:]]*(-[[:space:]]+)?(id:[[:space:]]*[\"']?no-credit-trailers|entry:.*[[:space:]]_trailer-check)([\"'[:space:]]|\$)" "$top/.pre-commit-config.yaml" 2>/dev/null; then
+    # prek takes any of these three files; a comment is no rule.
+    hook_text=$(for f in .pre-commit-config.yaml .pre-commit-config.yml prek.toml; do sed -E 's/(^|[[:space:]])#.*//' "$top/$f" 2>/dev/null || true; done)
+    if grep -qE "(id[\"']?[[:space:]]*[:=][[:space:]]*[\"']?no-credit-trailers|(^|[[:space:]\"'[])_trailer-check)([^[:alnum:]_-]|\$)" <<< "$hook_text"; then
       credit_line="Commit messages here carry no credit line: no Co-Authored-By, no Signed-off-by, no 'Generated with'."
     fi
     preamble=$(printf '%s\n' \
