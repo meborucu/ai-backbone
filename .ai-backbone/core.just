@@ -5929,6 +5929,7 @@ save msg *paths:
     if [ -f "$log" ] && [ "$(wc -l < "$log")" -gt 4000 ]; then tail -n 3000 "$log" > "$log.t" && mv "$log.t" "$log"; fi
     just _msg saved
     [ -z "$summary" ] || printf '%s\n' "$summary"
+    just _off-branch . || true
     # The code map follows. A shell's code is not saved here: its repositories
     # carry the post-commit stub that does this (spec 049).
     if [ "$code" = "." ]; then just _map-after "$PWD" "$(git rev-parse -q --verify HEAD~1 || true)" || true; fi
@@ -6145,6 +6146,22 @@ _save-repo msg *paths:
       echo "Not saved: the checks of $code/ refused the commit. Nothing was committed there or in the shell."; exit 1
     fi
     echo "  code saved in $code/: $(git -C "$code" log -1 --format='%h %s')"
+    just _off-branch "$code" || true
+
+# After a save on a detached HEAD: the commit is on no branch, and the next
+# checkout leaves it behind where only the reflog finds it. Quiet where that is
+# meant: CI, a linked worktree (fleet and delegate lanes), a rebase under way.
+[positional-arguments]
+_off-branch dir:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [ -z "${CI:-}" ] || exit 0
+    ! git -C "$1" symbolic-ref -q HEAD >/dev/null || exit 0
+    gd=$(git -C "$1" rev-parse --path-format=absolute --git-dir)
+    [ "$gd" = "$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)" ] || exit 0
+    if [ -d "$gd/rebase-merge" ] || [ -d "$gd/rebase-apply" ]; then exit 0; fi
+    at=""; [ "$1" = . ] || at=" -C $1"
+    echo "  $(just _msg no-branch) git$at switch -c <name>"
 
 # Publish only the selected group repository; the shared shell is never pushed by it.
 [positional-arguments]
@@ -9378,6 +9395,7 @@ _msg key:
         nothing-new)    echo 'Kaydedecek yeni bir şey yok. brain/ içindeki notlar özeldir, kayda girmez.'; exit 0 ;;
         checking)       echo 'Kontrol ediliyor...'; exit 0 ;;
         saved)          echo 'Kaydedildi.'; exit 0 ;;
+        no-branch)      echo 'Ama hiçbir dalda değil: başka bir dala geçilince bu kayıt geride kalır. Ajanın onu bir dala alır:'; exit 0 ;;
         not-saved)      echo 'Kaydedilmedi. Yukarıdaki kontrolün dediğini düzelt, sonra yeniden: just save'; exit 0 ;;
         too-big)        echo 'Kaydedilmedi. Bir kayıt için çok büyük (en çok %s KB olabilir):'; exit 0 ;;
         too-big-next)   echo 'Hiçbir şey kaybolmadı. Bu, ajanının işi: bu mesajı ona göster.'
@@ -9404,6 +9422,7 @@ _msg key:
       nothing-new)    echo 'Nothing new to save. Notes in brain/ are private and never part of a save.' ;;
       checking)       echo 'Checking...' ;;
       saved)          echo 'Saved.' ;;
+      no-branch)      echo 'But on no branch: switching to another branch leaves this save behind. Your agent puts it on one:' ;;
       not-saved)      echo 'Not saved. Fix what the check above says, then run just save again.' ;;
       too-big)        echo 'Not saved. Too big for a save (%s KB at most):' ;;
       too-big-next)   echo "Nothing is lost. This is your agent's job: show it this message."

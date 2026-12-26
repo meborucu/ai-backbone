@@ -1636,6 +1636,25 @@ git reset -q --hard
 perl -pi -e 's/^\| chat_lang \| tr \|/| chat_lang | en |/' AGENTS.md
 check "and an English project reads it in English"      "says 'Too big for a save .%s KB at most.:' just _msg too-big && says '^Agent: .*gitignore' just _msg too-big-next"
 git checkout -q -- AGENTS.md
+# On a detached HEAD a save is on no branch, and the next checkout left it where only
+# the reflog finds it, after a plain "Saved.". Said in the person's own checkout; not
+# in CI, a linked worktree or a rebase, where a detached HEAD is meant.
+s13_home=$(git symbolic-ref --short HEAD)
+offsave() { echo x >> README.md; env -u CI "$@" just save 'docs: on no branch' 2>&1; }
+check "a save on a branch says nothing about branches"  "says '^Kaydedildi' offsave && ! says 'switch -c' offsave"
+git checkout -q --detach
+out=$(offsave); rc=$?
+check "a save on no branch is saved, and says how to keep it" "[ $rc -eq 0 ] && grep -q '^Kaydedildi' <<<\"\$out\" && grep -q 'hiçbir dalda değil.* git switch -c <name>\$' <<<\"\$out\" && says '^docs: on no branch\$' git log -1 --format=%s"
+out=$(offsave CI=true)
+check "and in CI it says nothing more"                  "grep -q '^Kaydedildi' <<<\"\$out\" && ! grep -q 'switch -c' <<<\"\$out\""
+git -C "$tmp/s13-linked" checkout -q --detach
+out=$(cd "$tmp/s13-linked" && offsave)
+check "nor in a linked worktree, where fleet and delegate work" "grep -q '^Kaydedildi' <<<\"\$out\" && ! grep -q 'switch -c' <<<\"\$out\""
+mkdir .git/rebase-merge; out=$(env -u CI just _off-branch . 2>&1); rc=$?; rmdir .git/rebase-merge
+check "nor while a rebase is under way"                 "[ $rc -eq 0 ] && [ -z \"\$out\" ]"
+mkdir -p "$tmp/s13-en"; cp -R Justfile .ai-backbone "$tmp/s13-en/"; git clone -q . "$tmp/s13-en/repo" 2>/dev/null; git -C "$tmp/s13-en/repo" checkout -q --detach
+check "and an English project reads it in English"      "says '^  But on no branch: .* git -C repo switch -c <name>\$' bash -c \"cd '$tmp/s13-en' && env -u CI just _off-branch repo\""
+git checkout -q "$s13_home"
 # Checks that are switched off on GitHub (Settings, Actions). The run list of
 # such a repository answers like any other, with nothing or with its old runs,
 # so ci said "They start on the next push" about checks that never will, or
