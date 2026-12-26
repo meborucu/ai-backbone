@@ -2595,8 +2595,11 @@ if command -v rsync >/dev/null 2>&1; then
     local about="$copy/about-this-copy.txt" day out line
     day="brain/01-journal/$(date +%Y-%m-%d).md"
     mkdir -p "$tmp/vc-host"
-    printf '#!/bin/sh\necho "$VC_HOST"\n' > "$tmp/vc-host/hostname"; chmod +x "$tmp/vc-host/hostname"
-    on_host() { local h=$1; shift; VC_HOST="$h" PATH="$tmp/vc-host:$PATH" vc "$@"; }
+    printf '#!/bin/sh\necho "$VC_HOST"\n' > "$tmp/vc-host/hostname"; 
+    # scutil too, or a real Mac would answer with its own name.
+    printf '#!/bin/sh\n[ -n "$VC_LOCAL" ] || exit 1\necho "$VC_LOCAL"\n' > "$tmp/vc-host/scutil"
+    chmod +x "$tmp/vc-host/hostname" "$tmp/vc-host/scutil"
+    on_host() { local h=$1; shift; VC_LOCAL="${VC_LOCAL:-}" VC_HOST="$h" PATH="$tmp/vc-host:$PATH" vc "$@"; }
     # A marker with no computer's name in it, as an older one, is taken over.
     perl -pi -e 's/^(Written by .*, last on \S+ \S+) on .*?(, from )/$1$2/' "$about"
     out=$(on_host box-a.local just session-end 2>&1)
@@ -2611,6 +2614,15 @@ if command -v rsync >/dev/null 2>&1; then
     cp "$tmp/vc-day" "$day"
     out=$(on_host box-a.lan just _vault-copy quiet 2>&1)
     grep -q '^brain/ copied to ' <<<"$out" || { echo "same computer refused: $out"; return 1; }
+    # A Mac whose hostname the network gives: the older marker holds that name
+    # and is taken over, the stable name is written, and the next network's
+    # name is not another computer.
+    out=$(VC_LOCAL=Mac-A on_host box-a.lan just _vault-copy quiet 2>&1)
+    grep -q '^brain/ copied to ' <<<"$out" && grep -q ' on Mac-A, from ' "$about" || { echo "the older marker: $out"; return 1; }
+    out=$(VC_LOCAL=Mac-A on_host dhcp-10-0-3-7 just _vault-copy quiet 2>&1)
+    grep -q '^brain/ copied to ' <<<"$out" && grep -q ' on Mac-A, from ' "$about" || { echo "refused on another network: $out"; return 1; }
+    out=$(VC_LOCAL=Mac-B on_host dhcp-10-0-3-8 just _vault-copy quiet 2>&1)
+    grep -q 'computer Mac-A, and this one is Mac-B' <<<"$out" || { echo "another Mac not refused: $out"; return 1; }
     mv "$about" "$tmp/vc-about-aside"
     out=$(on_host box-b just _vault-copy quiet 2>&1)
     grep -q '^brain/ copied to ' <<<"$out" && grep -q ' on box-b, from ' "$about" || { echo "locked out: $out"; return 1; }
