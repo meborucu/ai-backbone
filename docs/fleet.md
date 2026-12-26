@@ -237,11 +237,15 @@ too. `just fleet regate` does the same.
    and the STOP line says why. Red rewords nothing. The title comes from
    `jobs/started/` (the `Title:` line, else the first 80 bytes, a letter cut in half
    left out); a WIP commit of a job not on record there is a STOP before the gate.
-   A regate's rebase leaves merge commits out. One that only joined two sides loses
-   nothing by it. One with work of its own, as a `wip:` commit made inside
-   `git merge` or a conflict solved by hand, is a STOP before the rebase:
-   `STOP <branch>: the merge commit <id> holds work of its own, ...`, and the line
-   says how to make it a plain commit.
+   A rebase, the lane's or a regate's, leaves merge commits out. One that only
+   joined two sides loses nothing by it. One with work of its own, as a `wip:`
+   commit made inside `git merge` or a conflict solved by hand, is a STOP before
+   the rebase: `STOP: the merge commit <id> holds work of its own, ...` (a regate
+   puts the branch after `STOP`). The branch stays as it is, and the line gives
+   the command that makes the merge a plain commit, and what to run then. A lane
+   rebases only when main moved, before its gate or during it; with `mode=pr` it
+   does not stop before the gate, but gates such a branch as it is, without the
+   rebase, and its log says so.
 5. Main moves by a fast-forward, and is read back: the lane says ACCEPTED only
    when main holds the gated commit, else STOP. `PUSH=publish` then runs
    `just publish`.

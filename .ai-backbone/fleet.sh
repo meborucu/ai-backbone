@@ -44,6 +44,7 @@
 #     does a regate: never another live lane's, never one something listens on;
 #   - a WIP commit whose regate was green reaches main with its job's title, committed
 #     again with the hooks on, and only as the very tree the gate ran on;
+#   - a merge with work of its own is never rebased, by a lane or a regate: that drops the work;
 #   - a running lane holds the machine awake (caffeinate on macOS, systemd-inhibit on Linux);
 #   - the quota governor only holds new starts back: it never stops a running job;
 #   - a hot machine (the system monitor) only holds new starts back, too;
@@ -968,7 +969,11 @@ lane() {
   # ports, and what was gated is what main becomes.
   lock_take "repo-$(repo_key "$repo")"; HELD="repo-$(repo_key "$repo")"
   if ! git -C "$repo" merge-base --is-ancestor "$MAIN" "$br"; then
-    if git -C "$wt" rebase -q "$MAIN" >/dev/null 2>&1; then say "REBASED on $MAIN before the gate"
+    # For a pull request the merge can stay, so that branch is gated as it is, as after a conflict.
+    if own_merge "$br"; then
+      [ "$mode" != merge ] || own_merge_stop "$br"
+      say "$OWN_MERGE; not rebased, gating the branch as it is"
+    elif git -C "$wt" rebase -q "$MAIN" >/dev/null 2>&1; then say "REBASED on $MAIN before the gate"
     else git -C "$wt" rebase --abort >/dev/null 2>&1; say "the rebase before the gate conflicts; gating the branch as it is"; fi
   fi
   gate_ready "$br" || { record_gate "$br"; exit 9; }
@@ -1023,6 +1028,26 @@ map_after() {  # main's commit before the accept
   [ -n "$mwt" ] && core=$(backbone_just) || return 0
   just --justfile "$(native_path "$core")" --working-directory "$(native_path "$mwt")" _map-after "$mwt" "$1" >/dev/null 2>&1 || true
 }
+# A rebase leaves merge commits out. One that only joined two sides loses nothing by it; one with
+# work of its own (keep_work's inside git merge, a conflict solved by hand) would lose that work.
+# True when the branch holds such a merge beyond main: OWN_MERGE names it, PLAIN_MERGE is the way on,
+# with the merge at the tip or under other commits, as a WIP commit of what the worker left.
+own_merge() {  # branch
+  local w own id
+  for w in $(git -C "$wt" rev-list --merges "refs/heads/$MAIN..refs/heads/$1" --); do
+    own=$(git -C "$wt" show --format= --remerge-diff --name-only "$w" 2>/dev/null) || own="git cannot tell"
+    [ -n "$own" ] || continue
+    id=$(git -C "$repo" rev-parse --short "$w")
+    PLAIN_MERGE="make it and what is above it one plain commit (git reset --soft $id^ && git commit --no-verify -C ORIG_HEAD), then"
+    OWN_MERGE="the merge commit $id holds work of its own, which the rebase on $MAIN would drop"
+    return 0
+  done
+  return 1
+}
+own_merge_stop() {  # branch: the lane ends before that rebase, the branch as the worker left it
+  record_gate "$1"
+  event "STOP: $OWN_MERGE; branch $1 kept: $PLAIN_MERGE just fleet regate $repo $1"; exit 3
+}
 accept_loop() {
   local br=$1 try sha old
   for try in 1 2 3; do
@@ -1040,6 +1065,7 @@ accept_loop() {
       event "STOP: the gate was green but $MAIN does not hold $br (its checkout refused the fast-forward); branch kept"; exit 6
     fi
     # main moved while the job worked: replay the branch on it, and the gate passes again.
+    if own_merge "$br"; then own_merge_stop "$br"; fi
     if ! git -C "$wt" rebase -q "$MAIN" >/dev/null 2>&1; then
       git -C "$wt" rebase --abort >/dev/null 2>&1
       event "STOP: the rebase on $MAIN conflicts; branch $br kept"; exit 7
@@ -1174,19 +1200,14 @@ regate() {
   # Its own ports, picked again: the lane's went with it, and main's default may be taken.
   ports_take "$repo" "$shell" "$proj" || exit 2
   git -C "$repo" worktree add -q "$wt" "$br" || { wt=""; event "STOP $br: worktree refused"; exit 2; }
-  # A rebase leaves merge commits out. One that only joined two sides loses nothing by it; one with
-  # work of its own (keep_work's inside git merge, a conflict solved by hand) would lose that work.
-  local w own
-  for w in $(git -C "$wt" rev-list --merges "refs/heads/$MAIN..refs/heads/$br" --); do
-    own=$(git -C "$wt" show --format= --remerge-diff --name-only "$w" 2>/dev/null) || own="git cannot tell"
-    [ -z "$own" ] || { event "STOP $br: the merge commit $(git -C "$repo" rev-parse --short "$w") holds work of its own, which the rebase on $MAIN would drop; make it a plain commit (at the tip: git reset --soft HEAD^ && git commit --no-verify -C ORIG_HEAD), then run again"; exit 3; }
-  done
+  if own_merge "$br"; then event "STOP $br: $OWN_MERGE; $PLAIN_MERGE run again"; exit 3; fi
   give_ignored "$repo" "$wt"
   give_refs "$repo" "$wt"
   nm_follow "$wt"
   lock_take "repo-$(repo_key "$repo")"; HELD="repo-$(repo_key "$repo")"
   git -C "$wt" rebase -q "$MAIN" >/dev/null 2>&1 || { git -C "$wt" rebase --abort >/dev/null 2>&1; event "STOP $br: the rebase on $MAIN conflicts"; exit 7; }
   # Said before the gate, which can take an hour: main would get no title for this commit.
+  local w
   for w in $(wips "refs/heads/$br"); do
     [ -n "$(wip_title "$w")" ] && continue
     event "STOP $br: no title for its WIP commit $(git -C "$repo" rev-parse --short "$w"): jobs/started holds no such job of this repository; give the commit a message by hand, then run again"; exit 3
