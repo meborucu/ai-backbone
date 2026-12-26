@@ -1068,7 +1068,7 @@ for i in $(seq 1 12); do
 done
 for cap_pid in $cap_pids; do suite_wait "$cap_pid" 60; done
 # Counts said first, so a red check shows them (n-184565).
-cap_split() { local no yes; no=$(cat "$hk/$1"*.out | grep -c deny); yes=$(wc -l < "$hk/ai-backbone-agents/$2/started" | tr -d ' '); echo "refused $no, counted $yes"; cat "$hk/$1"*.out | grep -v deny; [ "$no" -eq 4 ] && [ "$yes" -eq 8 ]; }
+cap_split() { local no yes; no=$(grep -h deny "$hk/$1"*.out | wc -l | tr -d ' '); yes=$(wc -l < "$hk/ai-backbone-agents/$2/started" | tr -d ' '); echo "refused $no, counted $yes"; grep -hv deny "$hk/$1"*.out; [ "$no" -eq 4 ] && [ "$yes" -eq 8 ]; }
 check "twelve agents started in one breath: eight pass and four are refused" "cap_split p s12"
 # The mkdir of Ubuntu 26.04 (uutils 0.10.0) can exit 0 for a folder another call
 # has just made. This one always does, so a lock that trusts mkdir fails every time.
