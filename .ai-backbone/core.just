@@ -7932,7 +7932,7 @@ template-update to="":
       # The native form, or git clones where bash does not look (MSYS_NO_PATHCONV=1).
       tmp=$(mktemp -d); tmp=$(cygpath -m "$tmp" 2>/dev/null || printf %s "$tmp")
       # Whole, not shallow: the stable mark is checked against main's history.
-      if ! git clone -q https://github.com/yerlytech/ai-backbone.git "$tmp/t" 2>/dev/null; then
+      if ! git clone -q https://github.com/yerly-tech/ai-backbone.git "$tmp/t" 2>/dev/null; then
         rm -rf "$tmp"
         echo "Cannot reach the backbone. Point AI_BACKBONE at a local copy:"
         echo "  AI_BACKBONE=../ai-backbone just template-update"
@@ -7998,7 +7998,7 @@ template-update to="":
     # project reworded or left out on purpose is listed too, and the words say so.
     # Read here, while a backbone cloned for this run is still on disk.
     lacks=""; seed="$src/AGENTS.md"
-    [ -z "$tmp" ] || seed="https://github.com/yerlytech/ai-backbone/blob/main/AGENTS.md"
+    [ -z "$tmp" ] || seed="https://github.com/yerly-tech/ai-backbone/blob/main/AGENTS.md"
     if [ -s AGENTS.md ] && [ -f "$src/AGENTS.md" ]; then
       lacks=$(awk '
         function key(s,   n, w, i, k) {
@@ -8772,7 +8772,7 @@ new-project name lang="":
     fi
     {
       echo "# $name"; echo
-      echo "Built on [ai-backbone](https://github.com/yerlytech/ai-backbone)."
+      echo "Built on [ai-backbone](https://github.com/yerly-tech/ai-backbone)."
       echo "Rules: \`AGENTS.md\`. Commands: type \`just\`. Your notes: \`brain/\`."
       echo
       echo "To start, tell your agent: **read AGENTS.md and set this project up for me.**"
