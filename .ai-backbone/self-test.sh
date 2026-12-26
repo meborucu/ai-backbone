@@ -4613,6 +4613,12 @@ check "a project name in Turkish capitals is found in small letters, and the oth
 mkdir -p "$pn/work/beta-co/.ai-backbone" && : > "$pn/work/beta-co/.ai-backbone/core.just"
 check "two projects of one name: refused, naming each by its folder" "! pnote Beta-Co z && says 'just project-note work/beta-co' pnote Beta-Co z && says 'just project-note beta-co ' pnote Beta-Co z"
 check "and the folder names the one meant" "pnote beta-co w && grep -q ', from alpha: w\$' '$inbox'"
+# A project's AGENTS.md is its own and may have no brain_lang row: the grep that
+# finds nothing ended backbone-note after the note, before the project's record.
+cp "$pn/alpha/AGENTS.md" "$tmp/pn-agents.md"
+perl -ni -e 'print unless /^\| *brain_lang *\|/' "$pn/alpha/AGENTS.md"
+check "backbone-note from a project with no brain_lang row finishes, and keeps the record in English" "( cd '$pn/alpha' && env AI_BACKBONE='$pn/ai-backbone' just backbone-note 'core.just: no language row' ) && grep -q '^# Notes left for the backbone' '$pn/alpha/brain/notes-to-backbone.md' && grep -q ': core.just: no language row$' '$pn/alpha/brain/notes-to-backbone.md'"
+cp "$tmp/pn-agents.md" "$pn/alpha/AGENTS.md"
 # The backbone folder itself is reachable by its name, into its own brain/,
 # never its public backlog (spec 026).
 git -C "$pn/ai-backbone" init -q; printf 'brain/\n' > "$pn/ai-backbone/.gitignore"
@@ -4694,6 +4700,9 @@ check "a probe that fails for another reason is a FAIL, not a skip" \
   "BW_RESTRICT=1 BW_PROBE_OK=0 BW_ERR='$bw_other' says '^FAIL: bubblewrap starts a sandbox' bw_skip && ! BW_RESTRICT=1 BW_PROBE_OK=0 BW_ERR='$bw_other' says '^  skipped' bw_skip"
 check "a failed probe with the restriction off is a FAIL without naming AppArmor" \
   "BW_RESTRICT=0 BW_PROBE_OK=0 BW_ERR='$bw_denied' says '^FAIL: bubblewrap starts a sandbox' bw_skip && ! BW_RESTRICT=0 BW_PROBE_OK=0 BW_ERR='$bw_denied' says 'AppArmor' bw_skip"
+# BW_ERR empty: the stand-in prints one blank line and fails.
+check "a probe that fails and says nothing still gets a warning" \
+  "BW_RESTRICT=0 BW_PROBE_OK=0 BW_ERR= says '^  warn  bubblewrap could not start a sandbox .*no error text' bw_doctor"
 fi
 if lane_wants doctorwin; then
 section "doctor and setup.sh in Git Bash on Windows (spec 055)"

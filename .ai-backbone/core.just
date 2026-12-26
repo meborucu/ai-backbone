@@ -4485,7 +4485,7 @@ _sandbox *args:
         # the restriction is on and bubblewrap said it was refused a user
         # namespace; any other failure is reported with what bubblewrap said.
         if [ "$(tool)" = bwrap ] && ! bwrap_err=$(bwrap --ro-bind / / true 2>&1 >/dev/null); then
-          bwrap_err=$(printf '%s\n' "$bwrap_err" | grep -v '^[[:space:]]*$' | head -n 1)
+          bwrap_err=$(printf '%s\n' "$bwrap_err" | grep -v '^[[:space:]]*$' | head -n 1 || true)
           if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ] \
             && printf '%s\n' "$bwrap_err" | grep -qiE 'uid map|gid map|RTM_NEWADDR|new namespace|unshare'; then
             echo 'AppArmor (kernel.apparmor_restrict_unprivileged_userns=1) blocks bubblewrap user namespaces.' \
@@ -9254,7 +9254,7 @@ backbone-note text:
       if [ -z "$inside" ] && [ -d brain ] && git check-ignore -q brain/notes-to-backbone.md 2>/dev/null; then
         rec=brain/notes-to-backbone.md
         if [ ! -f "$rec" ]; then
-          blang=$(grep -m1 -E '^\| *brain_lang *\|' AGENTS.md 2>/dev/null | awk -F'|' '{print $3}' | tr -d ' `')
+          blang=$(grep -m1 -E '^\| *brain_lang *\|' AGENTS.md 2>/dev/null | awk -F'|' '{print $3}' | tr -d ' `' || true)
           if [ "$blang" = tr ]; then printf '%s\n' '# Omurgaya bırakılan notlar' '' 'Her notun omurgadaki kimliği. `just session-start` hangilerinin hâlâ açık olduğunu buradan bilir. Özeldir.' '' > "$rec"
           else printf '%s\n' '# Notes left for the backbone' '' 'The id each note carries there. `just session-start` reads which are still open from this. Private.' '' > "$rec"; fi
         fi
