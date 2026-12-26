@@ -1,0 +1,1 @@
+**Three self-test checks no longer depend on what the machine has installed.** Without node the console window check, and without cargo-audit the check of the real one, print one `skipped:` line instead of failing; on CI (`CI` set) a missing tool still fails. The comma-decimal check of `just delegate` now also runs on Linux, which lists the Turkish locale as `tr_TR.utf8`.

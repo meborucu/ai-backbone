@@ -81,7 +81,9 @@ A branch is accepted only when all of these hold:
 3. Docs follow code: a change `docs/` describes changed `docs/` too.
 4. No secret, account id or personal detail is in the diff.
 5. A `wip:` commit is never merged as it is. It is a place where work stopped,
-   not work that was finished: send it back or finish it with a new job.
+   not work that was finished: send it back or finish it with a new job. Work
+   you read and found whole goes through `just fleet regate`, which on green
+   commits it again under the job's title, with the project's hooks on.
 
 To send work back, queue a new job whose task says what to fix, or run
 `just delegate` with `DELEGATE_BASE` set to the kept branch (the delegate

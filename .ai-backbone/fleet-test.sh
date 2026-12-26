@@ -72,6 +72,9 @@ case "$task" in *HANG*) echo half > half-done.txt; echo $$ > "$FL/worker-$name.p
 # A sibling read the way cargo resolves a path dependency: ../ of the real folder, and of the link.
 case "$task" in *SIBCHECK*) cat ../delta/x/dep.txt > "$FL/sib-logical-$name"; cat "$(pwd -P)/../delta/x/dep.txt" > "$FL/sib-physical-$name"; ls -1 "$(pwd -P)/.." > "$FL/sib-ls-$name" ;; esac
 case "$task" in *COLLIDE*) echo mine > clash.txt; git add clash.txt ;; esac
+# Stopped inside a merge: the side is merged, not committed, with a file only the merge has.
+case "$task" in *MERGING*) git checkout -q -b "side-$name"; echo side > "side-$name.txt"; git add "side-$name.txt"; git commit -q -m "feat: side of $name"
+  git checkout -q -; git merge -q --no-ff --no-commit "side-$name"; echo glue > "glue-$name.txt" ;; esac
 case "$task" in *LOCKBUMP*) printf '{"lockfileVersion":3,"bump":"%s"}\n' "$name" > package-lock.json; git add package-lock.json ;; esac
 # A worker that leaves nothing beyond main (n-3f3bca): main moves while it works, and it ends on
 # a new branch at that main, or moves its own branch there; it may print a commit nobody holds.
@@ -79,6 +82,14 @@ case "$task" in *MOVEMAIN*) echo "$name" > "$FL/repo/moved-$name.txt"; git -C "$
 case "$task" in *NEWATMAIN*) git checkout -q -b "delegate/w-$AI_BACKBONE_FLEET_JOB-2" main ;; esac
 case "$task" in *RESETMAIN*) git reset -q --hard main ;; esac
 case "$task" in *UNTRACKED*) echo wip > "wip-$name.txt" ;; esac
+# Files git ignores (n-f7263e): a source file under the bare rule files/, and what a build leaves.
+case "$task" in *SWALLOW*) mkdir -p src/files; echo "canary-$name" > src/files/parser.py ;; esac
+case "$task" in *NEWPKG*) mkdir -p pkg/files; echo x > pkg/files/parser.py ;; esac
+case "$task" in *OUTPUTS*)
+  mkdir -p target/debug node_modules/dep src/__pycache__ files/env/pkg src/lib site/js
+  echo x > site/js/hooks.py
+  echo x > target/debug/gen.rs; echo x > node_modules/dep/index.js; echo x > src/__pycache__/m.py; echo x > .env
+  : > files/env/pyvenv.cfg; echo x > files/env/pkg/dep.py; echo x > files/notes.txt; echo x > src/lib/app.js; echo x > src/local.gen.py ;; esac
 case "$task" in *GHOST*) echo "Done: commit 3f50c44, tree clean" ;; esac
 case "$task" in *NOCOMMIT*) exit 0 ;; esac
 printf '%s\n' "${DELEGATE_EFFORT:-unset}" > "$FL/effort-$name"
@@ -379,6 +390,101 @@ flt regate "$fr" delegate/w-alpha--red > /dev/null 2>&1
 check "regate takes the recorded gate, and on green main holds the branch" \
   "git -C '$fr' cat-file -e main:work-red.txt && grep -q 'ACCEPTED delegate/w-alpha--red -> main' '$fl/logs/fleet.log' && ! git -C '$fr' show-ref --verify --quiet refs/heads/delegate/w-alpha--red"
 
+# A WIP branch regated green lands under its job's title, never as "wip: ... not gated" (n-2b32e8).
+fl_wip() { flt lane "$(fl_job "$1" true "Title: $2
+UNTRACKED NOCOMMIT")" > /dev/null 2>&1; }
+fl_wt() { git -C "$fr" worktree add -q "$fl/wt-$1" "delegate/w-alpha--$1"; }  # the kept branch, to add commits of its own
+fl_wip wipone "the basket keeps its items"
+fl_wb=$(git -C "$fr" rev-parse delegate/w-alpha--wipone)
+flt regate "$fr" delegate/w-alpha--wipone false > /dev/null 2>&1
+check "a red regate rewords nothing: the WIP commit is still the branch's tip" \
+  "grep -q 'STOP delegate/w-alpha--wipone: gate red' '$fl/logs/fleet.log' && [ \"\$(git -C '$fr' rev-parse delegate/w-alpha--wipone)\" = '$fl_wb' ] && says '^wip: uncommitted work' git -C '$fr' log -1 --format=%s '$fl_wb'"
+flt regate "$fr" delegate/w-alpha--wipone "git rev-parse 'HEAD^{tree}' > '$fl/wipone-tree'" > /dev/null 2>&1
+check "a green regate of a WIP branch puts it on main under its job's title, the tree the gate ran on" \
+  "cat '$fl/logs/regate-w-alpha--wipone.log'; [ \"\$(git -C '$fr' log -1 --format=%B main)\" = 'the basket keeps its items' ] && [ \"\$(git -C '$fr' rev-parse 'main^{tree}')\" = \"\$(cat '$fl/wipone-tree')\" ] && git -C '$fr' cat-file -e main:wip-wipone.txt && ! git -C '$fr' show-ref --verify --quiet refs/heads/delegate/w-alpha--wipone"
+# The WIP commit between two others: only it is reworded, the others keep subject and author.
+fl_wip wipmid "fix: the middle one"; fl_wt wipmid
+( cd "$fl/wt-wipmid" && w=$(git rev-parse HEAD) && git reset -q --hard main && echo b > before.txt && git add -A && git commit -q -m "feat: before" \
+  && git cherry-pick "$w" > /dev/null && echo a > after.txt && git add -A && git commit -q --author "Ada <ada@example.invalid>" -m "feat: after" )
+git -C "$fr" worktree remove --force "$fl/wt-wipmid"
+flt regate "$fr" delegate/w-alpha--wipmid "git rev-parse 'HEAD^{tree}' > '$fl/wipmid-tree'" > /dev/null 2>&1
+check "a WIP commit between two others is the only one reworded, and the tree is the gated one" \
+  "cat '$fl/logs/regate-w-alpha--wipmid.log'; [ \"\$(git -C '$fr' log -3 --format=%s main | tr '\n' '|')\" = 'feat: after|fix: the middle one|feat: before|' ] && [ \"\$(git -C '$fr' log -1 --format=%an main)\" = Ada ] && [ \"\$(git -C '$fr' rev-parse 'main^{tree}')\" = \"\$(cat '$fl/wipmid-tree')\" ]"
+# The repository's own hooks and signing, as for any commit: the lane's WIP commit skipped them.
+fl_hooks="$fr/.git/hooks"; mkdir -p "$fl_hooks"
+fl_wip wiprule "the rule wants a kind"
+printf '#!/bin/sh\ngit diff --cached --name-only > "%s/wip-staged"\n' "$fl" > "$fl_hooks/pre-commit"
+printf '#!/bin/sh\ngrep -qE "^(feat|fix|chore): " "$1"\n' > "$fl_hooks/commit-msg"
+printf '#!/bin/sh\ncat > /dev/null\necho "[GNUPG:] SIG_CREATED D 1 8 00 1 0" >&2\nprintf -- "-----BEGIN PGP SIGNATURE-----\\n\\nstand-in\\n-----END PGP SIGNATURE-----\\n"\n' > "$fl/gpg"
+chmod +x "$fl_hooks/pre-commit" "$fl_hooks/commit-msg" "$fl/gpg"
+git -C "$fr" config gpg.program "$fl/gpg"; git -C "$fr" config gpg.format openpgp; git -C "$fr" config commit.gpgsign true
+flt regate "$fr" delegate/w-alpha--wiprule true > /dev/null 2>&1
+git -C "$fr" config commit.gpgsign false
+check "the reworded commit goes through the hooks and is signed; a title the repository refuses for want of a kind gets chore:" \
+  "cat '$fl/logs/regate-w-alpha--wiprule.log'; [ \"\$(git -C '$fr' log -1 --format=%s main)\" = 'chore: the rule wants a kind' ] && [ \"\$(cat '$fl/wip-staged')\" = wip-wiprule.txt ] && git -C '$fr' cat-file commit main | grep -q '^gpgsig '"
+rm -f "$fl_hooks/commit-msg" "$fl_hooks/pre-commit"
+fl_held() {  # name: main and the kept branch are where they were, and nothing says ACCEPTED
+  [ "$(git -C "$fr" rev-parse main)" = "$fl_wm" ] && [ "$(git -C "$fr" rev-parse "delegate/w-alpha--$1")" = "$fl_wb" ] && ! grep -q "ACCEPTED delegate/w-alpha--$1" "$fl/logs/fleet.log"
+}
+fl_wip wipno "fix: refused by a hook"
+printf '#!/bin/sh\necho "a secret in the work" >&2; exit 1\n' > "$fl_hooks/pre-commit"; chmod +x "$fl_hooks/pre-commit"
+fl_wm=$(git -C "$fr" rev-parse main); fl_wb=$(git -C "$fr" rev-parse delegate/w-alpha--wipno)
+flt regate "$fr" delegate/w-alpha--wipno true > /dev/null 2>&1
+check "a WIP commit the hooks refuse stops the regate: main and the branch stay, the log holds the hook's reason" \
+  "cat '$fl/logs/regate-w-alpha--wipno.log'; fl_held wipno && grep -q 'STOP delegate/w-alpha--wipno: the gate was green but a hook of the project, or git, refused' '$fl/logs/fleet.log' && grep -q 'a secret in the work' '$fl/logs/regate-w-alpha--wipno.log'"
+printf '#!/bin/sh\necho tidy >> wip-wipno.txt; git add wip-wipno.txt\n' > "$fl_hooks/pre-commit"
+flt regate "$fr" delegate/w-alpha--wipno true > /dev/null 2>&1
+check "and so does a hook that changes the work: only the tree the gate ran on reaches main" \
+  "cat '$fl/logs/regate-w-alpha--wipno.log'; fl_held wipno && grep -q 'STOP delegate/w-alpha--wipno: the gate was green but a hook changed the work' '$fl/logs/fleet.log'"
+rm -f "$fl_hooks/pre-commit"
+# This one mends the file, does not stage it and fails, once: a second try on the mended file would pass.
+fl_wip wipmend "a title with no kind"
+printf '#!/bin/sh\ngrep -q tidy wip-wipmend.txt && exit 0\necho tidy >> wip-wipmend.txt; exit 1\n' > "$fl_hooks/pre-commit"; chmod +x "$fl_hooks/pre-commit"
+fl_wb=$(git -C "$fr" rev-parse delegate/w-alpha--wipmend)
+flt regate "$fr" delegate/w-alpha--wipmend true > /dev/null 2>&1
+check "the second try, with chore:, meets the hooks on the commit's own files, not on what the first try left" \
+  "cat '$fl/logs/regate-w-alpha--wipmend.log'; fl_held wipmend"
+rm -f "$fl_hooks/pre-commit"
+fl_wip wiplost "never mind"; rm -f "$fl/home/jobs/started/"*/alpha--wiplost.task
+fl_wm=$(git -C "$fr" rev-parse main); fl_wb=$(git -C "$fr" rev-parse delegate/w-alpha--wiplost)
+flt regate "$fr" delegate/w-alpha--wiplost "touch '$fl/wiplost-gate-ran'" > /dev/null 2>&1
+check "a WIP commit whose job is not on record is refused before the gate, with a line saying so" \
+  "fl_held wiplost && grep -q 'STOP delegate/w-alpha--wiplost: no title for its WIP commit' '$fl/logs/fleet.log' && [ ! -e '$fl/wiplost-gate-ran' ]"
+# A WIP commit made inside git merge is a merge commit: the rebase left it out, its work with it,
+# and regate said ACCEPTED and deleted the branch.
+flt lane "$(fl_job wipmerge true "Title: fix: both halves
+MERGING NOCOMMIT")" > /dev/null 2>&1
+fl_wm=$(git -C "$fr" rev-parse main); fl_wb=$(git -C "$fr" rev-parse delegate/w-alpha--wipmerge)
+flt regate "$fr" delegate/w-alpha--wipmerge "touch '$fl/wipmerge-gate-ran'" > /dev/null 2>&1
+check "a WIP commit that is a merge with work of its own is refused before the rebase drops it, and the gate never runs" \
+  "cat '$fl/logs/regate-w-alpha--wipmerge.log'; fl_held wipmerge && grep -q 'STOP delegate/w-alpha--wipmerge: the merge commit .* holds work of its own' '$fl/logs/fleet.log' && [ ! -e '$fl/wipmerge-gate-ran' ]"
+fl_wt wipmerge; ( cd "$fl/wt-wipmerge" && git reset -q --soft HEAD^ && git commit -q --no-verify -C ORIG_HEAD ); git -C "$fr" worktree remove --force "$fl/wt-wipmerge"
+flt regate "$fr" delegate/w-alpha--wipmerge true > /dev/null 2>&1
+check "made a plain commit as that line says, it reaches main whole, under its job's title" \
+  "cat '$fl/logs/regate-w-alpha--wipmerge.log'; [ \"\$(git -C '$fr' log -1 --format=%s main)\" = 'fix: both halves' ] && git -C '$fr' cat-file -e main:glue-wipmerge.txt && git -C '$fr' cat-file -e main:side-wipmerge.txt"
+# An older merge of the branch's own, under a plain WIP commit: a clean one goes on as ever, one with work of its own is refused.
+fl_older() {  # name file: the kept branch laid again on such a merge; a file name puts that file in the merge itself
+  fl_wip "$1" "fix: above a merge, $1"; fl_wt "$1"
+  ( cd "$fl/wt-$1" && w=$(git rev-parse HEAD) && git checkout -q --detach main && echo s > "side-$1.txt" && git add -A && git commit -q -m "feat: side of $1" && s=$(git rev-parse HEAD) \
+    && git checkout -q --detach main && git merge -q --no-ff --no-commit "$s" > /dev/null && { [ -z "$2" ] || { echo g > "$2" && git add "$2"; }; } && git commit -q -m "chore: join $1" \
+    && git cherry-pick "$w" > /dev/null && git checkout -q -B "delegate/w-alpha--$1" )
+  git -C "$fr" worktree remove --force "$fl/wt-$1"
+  fl_wm=$(git -C "$fr" rev-parse main); fl_wb=$(git -C "$fr" rev-parse "delegate/w-alpha--$1")
+  flt regate "$fr" "delegate/w-alpha--$1" true > /dev/null 2>&1
+}
+fl_older wipclean ""
+check "a plain WIP commit above an older, clean merge is gated and reaches main with both sides" \
+  "cat '$fl/logs/regate-w-alpha--wipclean.log'; [ \"\$(git -C '$fr' log -2 --format=%s main | tr '\n' '|')\" = 'fix: above a merge, wipclean|feat: side of wipclean|' ] && git -C '$fr' cat-file -e main:side-wipclean.txt && git -C '$fr' cat-file -e main:wip-wipclean.txt"
+fl_older wipglue glue-wipglue.txt
+check "and above an older merge with work of its own it is refused, by a line that names the merge" \
+  "cat '$fl/logs/regate-w-alpha--wipglue.log'; fl_held wipglue && grep -q \"STOP delegate/w-alpha--wipglue: the merge commit \$(git -C '$fr' rev-parse --short '$fl_wb^') holds\" '$fl/logs/fleet.log'"
+# With no Title: line the title is the task's first 80 bytes, here with the 80th inside a two-byte letter.
+fl_x=$(printf '%060d' 0)
+flt lane "$(fl_job wiputf true "UNTRACKED NOCOMMIT $fl_x$(printf '\305\237') and the rest")" > /dev/null 2>&1
+flt regate "$fr" delegate/w-alpha--wiputf true > /dev/null 2>&1
+check "a title cut inside a letter loses that letter, so main gets no broken UTF-8" \
+  "git -C '$fr' log -1 --format=%s main | od -c | tail -3; [ \"\$(git -C '$fr' log -1 --format=%s main)\" = 'UNTRACKED NOCOMMIT $fl_x' ]"
+
 # A branch with nothing beyond main is never gated (n-3f3bca): main moves while the worker works,
 # and the worker ends on a new branch at that main or moves its own branch onto it. A commit the
 # worker names that the repository does not hold stops the lane too. Each keeps its worktree.
@@ -403,6 +509,38 @@ fl_unkeep ghost
 flt lane "$(fl_job saycommit "ls work-saycommit.txt" "SAYCOMMIT")" > /dev/null 2>&1
 check "an ordinary worker with one real commit, which it names, beside a hash in a URL and a test name, is still gated and merged" \
   "fl_log saycommit; grep -q '^commit ' '$fl/logs/alpha--saycommit.out' && fl_has saycommit 'GATE on delegate/w-alpha--saycommit' && fl_has saycommit 'ACCEPTED -> main' && git -C '$fr' cat-file -e main:work-saycommit.txt && [ ! -e '$fr/.cache-wt/fleet-saycommit' ]"
+
+# A source file the worker wrote that git ignores is not in the commit, though the gate would
+# find it in the worktree (n-f7263e). What a build, an install or a person left ignored is no STOP.
+fi="$fl/ignored"; git init -q -b main "$fi"
+( cd "$fi" && printf 'files/\ntarget/\nnode_modules/\n__pycache__/\nlib/\nsite/\n.env\n*.gen.py\n' > .gitignore && mkdir src && echo a > src/app.ts && git add -A && git commit -q -m init )
+fi_lane() {  # name gate task: a lane on that repository
+  local f; f="$fl/home/jobs/started/$(date +%F)/alpha--$1.job"
+  printf 'repo=%s\ngate=%s\n---\n%s\n' "$fi" "$2" "$3" > "$f"; flt lane "$f" > /dev/null 2>&1
+}
+fi_lane swallow "touch '$fl/swallow-gate-ran'; cat src/files/parser.py" "SWALLOW"
+check "a source file the worker wrote under a folder .gitignore swallows stops the lane before the gate, naming the file and the rule" \
+  "fl_log swallow; fl_has swallow 'STOP: .*src/files/parser.py (.gitignore:1:files/)' && [ ! -e '$fl/swallow-gate-ran' ] && ! fl_has swallow ACCEPTED && ! git -C '$fi' cat-file -e main:work-swallow.txt 2>/dev/null"
+check "its worktree is kept with the file in it, and no log holds the file's content" \
+  "[ -f '$fi/.cache-wt/fleet-swallow/src/files/parser.py' ] && fl_has swallow 'worktree kept at' && ! grep -rq canary-swallow '$fl/logs'"
+git -C "$fi" worktree remove --force "$fi/.cache-wt/fleet-swallow" > /dev/null 2>&1
+fi_lane outputs "ls site/js/hooks.py target/debug/gen.rs node_modules/dep/index.js src/__pycache__/m.py .env files/env/pkg/dep.py src/lib/app.js src/local.gen.py" "OUTPUTS"
+check "target/, node_modules/, a built site/, __pycache__, an .env, a virtual environment, compiled JavaScript and a file ignored by its own name stop nothing" \
+  "fl_log outputs; fl_has outputs 'ACCEPTED -> main' && git -C '$fi' cat-file -e main:work-outputs.txt"
+{ cat "$fl/fleet.conf"; echo "fleet_prepare() { echo 'mkdir -p src/files; echo x > src/files/old.py'; }"; } > "$fl/prep.conf"
+fi_f="$fl/home/jobs/started/$(date +%F)/alpha--prepared.job"
+printf 'repo=%s\ngate=%s\n---\n%s\n' "$fi" "ls src/files/old.py" "plain" > "$fi_f"
+env FLEET_HOME="$fl/home" FLEET_CONF="$fl/prep.conf" FLEET_DELEGATE="$fl/delegate" FL="$fl" PATH="$fl/devbin:$PATH" bash "$fleet_sh" lane "$fi_f" > /dev/null 2>&1
+check "nor does an ignored source file that was there before the worker started" "fl_log prepared; fl_has prepared 'ACCEPTED -> main'"
+fi_lane newpkg "true" "NEWPKG"
+check "one such file in a new folder counts as one, and the STOP line says to remove the worktree before a regate" \
+  "fl_log newpkg; fl_has newpkg 'STOP: git ignores 1 source file(s) .*: pkg/files/parser.py (.gitignore:1:files/); .*remove the worktree before a regate'"
+git -C "$fi" worktree remove --force "$fi/.cache-wt/fleet-newpkg" > /dev/null 2>&1
+# A lane that ends before that check: its WIP commit lacks the file as well, so the worktree stays.
+fi_lane early "true" "NEWPKG UNTRACKED NOCOMMIT"
+check "a lane whose worker did not commit keeps the worktree when git ignores a source file the worker wrote, and says so" \
+  "fl_log early; fl_has early 'kept as a WIP commit' && fl_has early 'STOP: git ignores 1 source file(s) the worker wrote, so no commit holds them: pkg/files/parser.py' && [ -f '$fi/.cache-wt/fleet-early/pkg/files/parser.py' ]"
+git -C "$fi" worktree remove --force "$fi/.cache-wt/fleet-early" > /dev/null 2>&1
 git -C "$fr" branch fl-even main
 check "regate of a branch equal to main is refused with the no-commit STOP, and the gate never runs" \
   "! flt regate '$fr' fl-even \"touch '$fl/even-gate-ran'\" > /dev/null 2>&1 && grep -q 'STOP fl-even: the branch holds no commit beyond main' '$fl/logs/fleet.log' && [ ! -e '$fl/even-gate-ran' ] && ! grep -q 'ACCEPTED fl-even' '$fl/logs/fleet.log' && git -C '$fr' show-ref --verify --quiet refs/heads/fl-even"
