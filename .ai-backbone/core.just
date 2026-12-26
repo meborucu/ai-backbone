@@ -9603,6 +9603,8 @@ _build-slot mode="path" pid="":
       }
       return 0;
     }
+    # The NULs stand for the old arguments: without them macOS's ps prints on into the environment.
+    sub title { $0 = $_[0] . "\0" x 64; }
     sub file_id { my @s = stat $_[0]; return @s ? "$s[0]:$s[1]" : ""; }
     my $idle = $ENV{DELEGATE_BUILD_IDLE_MINUTES} // 15;
     $idle = 15 if $idle !~ /^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)\z/;
@@ -9618,7 +9620,7 @@ _build-slot mode="path" pid="":
         my ($pid, $ppid, $time, $args) = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)/ or next;
         $cpu{$pid} = $time;
         push @{$kids{$ppid}}, $pid;
-        $held{$pid} = [$slot{$1}, $2] if $args =~ /^build-slot held=(\S+)(?: for=(\d+))?\s*$/ && $slot{$1};
+        $held{$pid} = [$slot{$1}, $2] if $args =~ /^build-slot held=(\S+)(?: for=(\d+))?(?=\s|$)/ && $slot{$1};
       }
       close $ps;
       return unless %cpu;
@@ -9642,11 +9644,11 @@ _build-slot mode="path" pid="":
     }
     if (@ARGV == 2 && $ARGV[0] eq "--build-slot-hold") {
       my $pid = $ARGV[1];
-      $0 = "build-slot";
+      title("build-slot");
       exit 1 unless take();
       my $kid = fork // exit 1;
       exit 0 if $kid;
-      $0 = "build-slot held=" . file_id($slot) . " for=$pid";
+      title("build-slot held=" . file_id($slot) . " for=$pid");
       open STDIN, "<", "/dev/null"; open STDOUT, ">", "/dev/null"; open STDERR, ">", "/dev/null";
       sleep 1 while kill 0, $pid;
       exit 0;
@@ -9665,13 +9667,13 @@ _build-slot mode="path" pid="":
       locate-project pkgid generate-lockfile help version vendor login logout owner yank);
     if (!defined $sub || $light{$sub} || $ENV{AI_BACKBONE_BUILD_SLOT}) { exec { $real } $real, @ARGV or exit 126; }
     # Not named cargo while it waits, or _build-wait would take it for a build.
-    $0 = "build-slot";
+    title("build-slot");
     if (!take()) {
       print STDERR "waiting for a build slot: $cap cargo builds are already running (DELEGATE_BUILD_CAP). Not stuck; it starts when one ends.\n";
       my $polls = 0;
       until (take()) { sleep 1; look() if $limit && ++$polls % $every == 0; }
     }
-    $0 = "build-slot held=" . file_id($slot);
+    title("build-slot held=" . file_id($slot));
     my $kid;
     for my $sig (qw(INT TERM HUP)) { $SIG{$sig} = sub { kill $sig, $kid if $kid }; }
     $kid = fork // die "fork: $!";

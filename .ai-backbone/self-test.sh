@@ -8692,7 +8692,7 @@ sl_new() {
 }
 # sl_job <project> <worker> <task>: one delegated job, its output in <project>.out.
 sl_job() { sl_env DELEGATE_SANDBOX=off WORKER="$2" just -f "$root/Justfile" -d "$sl_home/$1" delegate "$3" > "$sl/$1.out" 2>&1; }
-sl_until() { local i=0; until eval "$1"; do i=$((i + 1)); [ "$i" -lt 200 ] || return 1; sleep 0.1; done; }
+sl_until() { local i=0; until eval "$1"; do i=$((i + 1)); [ "$i" -lt "${2:-200}" ] || return 1; sleep 0.1; done; }  # condition, tenths of a second
 sl_tree() { local c; for c in $(ps -A -o pid=,ppid= | awk -v p="$1" '$2 == p { print $1 }'); do sl_tree "$c"; done; printf '%s\n' "$1"; }
 sl_max() { sort -n "$sl/counts" 2>/dev/null | tail -1; }
 
@@ -8742,7 +8742,7 @@ if ps -A -ww -o pid= -o ppid= -o time= -o args= > /dev/null 2>&1; then
   sl_until '[ -s "$sl/counts" ]'; sl_pid=$(ls "$sl/active")
   SL_SECONDS=0 sl_cargo env DELEGATE_BUILD_IDLE_MINUTES=0.1 cargo test > "$sl/names.out" 2>&1 & sl_waits=$!
   SL_SECONDS=0 sl_cargo env DELEGATE_BUILD_IDLE_MINUTES=0 cargo test > "$sl/off.out" 2>&1 & sl_off=$!
-  sl_until '[ "$(sl_hung "$sl/names.out")" -gt 0 ]'; sleep 8
+  sl_until '[ "$(sl_hung "$sl/names.out")" -gt 0 ]' 900; sleep 8
   out=$(cat "$sl/names.out" "$sl/off.out")
   check "a holder that uses no CPU is named to the one waiting, with its pid and folder" "grep -qF \"build slot 1 may be held by a hung build: pid $sl_pid in $sl_hdir, no CPU used for 6 s.\" '$sl/names.out'"
   check "once, not at every look, and it is not stopped" "[ \"\$(sl_hung '$sl/names.out')\" = 1 ] && kill -0 $sl_pid && kill -0 $sl_waits"
@@ -8768,7 +8768,7 @@ if ps -A -ww -o pid= -o ppid= -o time= -o args= > /dev/null 2>&1; then
   ( cd "$sl/whole dir" && exec sleep 120 ) & sl_held=$!
   sl_env DELEGATE_BUILD_CAP=1 just -f "$root/Justfile" _build-slot hold "$sl_held"
   SL_SECONDS=0 sl_cargo env DELEGATE_BUILD_IDLE_MINUTES=0.1 cargo test > "$sl/names.out" 2>&1 & sl_waits=$!
-  sl_until '[ "$(sl_hung "$sl/names.out")" -gt 0 ]'
+  sl_until '[ "$(sl_hung "$sl/names.out")" -gt 0 ]' 900
   out=$(cat "$sl/names.out")
   check "a job that holds a slot from start to end is named the same way" "grep -qF \"pid $sl_held in $sl_wdir, no CPU\" '$sl/names.out'"
   kill "$sl_held"; wait "$sl_held" 2>/dev/null; suite_wait "$sl_waits"
