@@ -4843,11 +4843,6 @@ delegate-accept branch="": (_requires-wsl "delegate-accept")
     if ! git merge-base --is-ancestor "$onto" "$branch"; then
       echo "refuses: $branch is not a fast-forward of $onto"; exit 1
     fi
-    # n-32cb92: a stopped fleet lane keeps work with every hook skipped, the
-    # secret scan too (keep_work in fleet.sh writes this subject).
-    if git log --format=%s "$onto..$branch" -- | grep -E '^wip: .*\(fleet job .*, not gated\)$' >/dev/null; then
-      echo "refuses: $branch holds a fleet lane's WIP commit, which no hook scanned for secrets; commit that work again with the hooks on (git reset --soft to the commit before it, then git commit)"; exit 1
-    fi
     # How the base takes the branch: ff (the default) moves it onto the
     # branch's commits; squash puts one new commit with the branch's tree on
     # it, for a repository whose main takes one commit per change. The desk

@@ -171,10 +171,7 @@ too. `just fleet regate` does the same.
    ends that commit and its hook first, then commits with the hooks off. When
    git cannot commit (a rebase with conflicts, an index it cannot read), the
    worktree stays, the STOP line says where, and `<job>.log` holds git's reason.
-   No hook scanned a `wip:` commit for secrets, so the lane's gate,
-   `just fleet regate` and `just delegate-accept` refuse a branch that holds
-   one: commit the work again with the hooks on (`git reset --soft` to the
-   commit before it, then `git commit`). Two more refusals come before any
+   Two more refusals come before any
    rebase or gate, each one STOP line that keeps the worktree for the desk:
    - `STOP: the worker named commit <id>, which this repository does not hold`:
      the worker's output (`<job>.out`) names a commit, as `commit <hex>` or

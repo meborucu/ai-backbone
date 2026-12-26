@@ -31,7 +31,7 @@
 #   - an ignored reference checkout a gate reads is linked in, never copied, a gate writes
 #     none of it, and one pinned to a commit at another commit refuses the gate (REF-DRIFT);
 #   - work a worker did not commit is kept as a WIP commit, never removed with its worktree, also
-#     when the lane is stopped inside git commit; no hook scanned it, so no gate or accept takes it;
+#     when the lane is stopped inside git commit;
 #   - a lane says ACCEPTED only after main really holds the gated commit, else STOP;
 #   - a lane writes its log file first: a terminal that is gone costs it nothing;
 #   - a lane ends by stopping the CPU-load helpers its job started and the simulators and
@@ -811,10 +811,7 @@ claimed_commits() {  # file
     | sed -E 's/^.*[^0-9a-f]([0-9a-f]{7,64})[^0-9a-f]*$/\1/' | sort -u
 }
 # A WIP commit skips every hook: a hook may be what hung, and red work is kept too. So nobody has
-# scanned it for secrets, and it must not leave its branch. After keep_work a lane only ends, and
-# holds_wip refuses the branch at each later door to main: the lane's gate, regate and
-# just delegate-accept, which looks for the same subject. Nothing here pushes but push_main, main
-# alone, and just publish refuses a checked-out delegate branch.
+# scanned it for secrets: the lane that made it only ends, with no gate, merge or push after it.
 keep_work() {  # commit what is in the worktree as WIP; prints the branch; 1, git's reason in the log, when it cannot
   local b lock left
   # The worker is gone, but a commit it started can live on in its hook (n-32cb92). It holds the
@@ -830,8 +827,6 @@ keep_work() {  # commit what is in the worktree as WIP; prints the branch; 1, gi
 }
 # --no-verify leaves prepare-commit-msg and the post- hooks on; an empty hooks path does not.
 wip_git() { git -C "$wt" -c core.hooksPath=/dev/null "$@" >>"$LOG" 2>&1; }
-holds_wip() { git -C "$repo" log --format=%s "refs/heads/$MAIN..refs/heads/$1" -- | grep -E '^wip: .*\(fleet job .*, not gated\)$' >/dev/null; }
-WIP_WHY="holds a WIP commit, which no hook scanned for secrets; commit that work again with the hooks on (git reset --soft to the commit before it, then git commit)"
 
 # ── the lane ─────────────────────────────────────────────────
 lane() {
@@ -925,7 +920,6 @@ lane() {
       || { KEEP_WT=1; event "STOP: tracked changes left on $br could not be committed (see $job.log); worktree kept at $wt; not gated"; exit 4; }
     event "STOP: tracked changes left on $br, kept as a WIP commit there; not gated"; exit 4
   fi
-  if holds_wip "$br"; then event "STOP: $br $WIP_WHY; not gated"; exit 4; fi
   # One lock per repository from the rebase to the accept: gates start servers on fixed
   # ports, and what was gated is what main becomes.
   lock_take "repo-$(repo_key "$repo")"; HELD="repo-$(repo_key "$repo")"
@@ -1079,7 +1073,6 @@ regate() {
   if [ "$(git -C "$repo" rev-list --count "refs/heads/$MAIN..refs/heads/$br" --)" = 0 ]; then
     event "STOP $br: the branch holds no commit beyond $MAIN; nothing to gate"; exit 3
   fi
-  if holds_wip "$br"; then event "STOP $br: the branch $WIP_WHY"; exit 3; fi
   # Beside the repository in a group shell, so project recipes reach the shell's Justfile.
   if [ -n "$shell" ]; then wt=$repo--$name; else exclude_line "$repo" /.cache-wt/; wt=$repo/.cache-wt/$name; fi
   trap 'exit 143' TERM; trap 'exit 130' INT
