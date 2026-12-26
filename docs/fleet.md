@@ -241,9 +241,13 @@ too. `just fleet regate` does the same.
    joined two sides loses nothing by it. One with work of its own, as a `wip:`
    commit made inside `git merge` or a conflict solved by hand, is a STOP before
    the rebase: `STOP: the merge commit <id> holds work of its own, ...` (a regate
-   puts the branch after `STOP`). The branch stays as it is, and the line gives
-   the command that makes the merge a plain commit, and what to run then. A lane
-   rebases only when main moved, before its gate or during it; with `mode=pr` it
+   puts the branch after `STOP`). git cannot check an octopus merge, so one counts
+   as such a merge. The branch stays as it is, and the line gives the command to
+   run then, from any folder of this project:
+   `FLEET_MERGE=squash just fleet regate <repo> <branch>`. It merges today's main
+   and the branch, as git merges any two, and gates the result as one commit on
+   main; a conflict is a STOP that leaves the branch as it was. A lane
+   rebases only when main moved, before its gate or during it; with `mode=keep` it
    does not stop before the gate, but gates such a branch as it is, without the
    rebase, and its log says so.
 5. Main moves by a fast-forward, and is read back: the lane says ACCEPTED only
