@@ -7529,8 +7529,8 @@ check "a fix round that moves the default branch is still a breach" \
 # the old timer killed the worker, so this line was not the breach. The
 # locale is exported only in a subshell, so the checks after this one keep
 # the caller's mark. Skip where the locale is absent.
-locale -a > "$tmp/locales.txt" 2>/dev/null || true
-if grep -qx 'tr_TR.UTF-8' "$tmp/locales.txt"; then
+# macOS lists it as tr_TR.UTF-8, Linux as tr_TR.utf8.
+if grep -qiE '^tr_TR\.utf-?8$' <<< "$(locale -a 2>/dev/null)"; then
   d_new fixmovelocale
   d_run ok grok "" delegate "add a line"
   dbr=$(git -C "$dproj" symbolic-ref --short HEAD)
@@ -9915,9 +9915,15 @@ fi
 if lane_wants browser; then
 section "console window (spec 045)"
 # The fixture is local and headless only here; a machine without Chromium gets one clear skip.
-check "console window commands, profile safety, reuse, screenshots and close" \
-  "node '$root/.ai-backbone/fixtures/browser-test.mjs'"
-grep '^SKIP console window:' "$tmp/check.out" || true
+# So does one without node, except on CI: nothing else there would notice a
+# runner that lost it.
+if [ -z "${CI:-}" ] && ! command -v node >/dev/null 2>&1; then
+  echo "  skipped: node is not on PATH, so the console window was not driven"
+else
+  check "console window commands, profile safety, reuse, screenshots and close" \
+    "node '$root/.ai-backbone/fixtures/browser-test.mjs'"
+  grep '^SKIP console window:' "$tmp/check.out" || true
+fi
 check "doctor names missing Chromium and its one pinned install command" \
   "says 'Chromium \(Playwright\) missing -> npx --yes playwright-core@1.66.1 install chromium' env PLAYWRIGHT_BROWSERS_PATH='$tmp/no-browser' just -f '$root/Justfile' doctor"
 
@@ -10291,8 +10297,13 @@ if [ -n "$real_audit" ]; then
 else
   : > "$tmp/audit-real-doc.out"; : > "$tmp/audit-real-session.out"
 fi
-check "real cargo-audit reads a Cargo.lock for doctor and session with the audit subcommand" \
-  "[ -n \"\$real_audit\" ] && grep -q 'RUSTSEC-2099-0001' '$tmp/audit-real-doc.out' && grep -q 'RUSTSEC-2099-0001' '$tmp/audit-real-session.out' && ! grep -qE 'could not be read: cargo-audit|cargo-audit gave no answer|unexpected argument --json' '$tmp/audit-real-doc.out' && ! grep -qE 'could not be read: cargo-audit|cargo-audit gave no answer|unexpected argument --json' '$tmp/audit-real-session.out'"
+# CI installs cargo-audit, so there a missing one stays a FAIL.
+if [ -z "$real_audit" ] && [ -z "${CI:-}" ]; then
+  echo "  skipped: cargo-audit is not installed, so no Cargo.lock was read with the real one"
+else
+  check "real cargo-audit reads a Cargo.lock for doctor and session with the audit subcommand" \
+    "[ -n \"\$real_audit\" ] && grep -q 'RUSTSEC-2099-0001' '$tmp/audit-real-doc.out' && grep -q 'RUSTSEC-2099-0001' '$tmp/audit-real-session.out' && ! grep -qE 'could not be read: cargo-audit|cargo-audit gave no answer|unexpected argument --json' '$tmp/audit-real-doc.out' && ! grep -qE 'could not be read: cargo-audit|cargo-audit gave no answer|unexpected argument --json' '$tmp/audit-real-session.out'"
+fi
 
 fi
 if lane_wants walk; then
