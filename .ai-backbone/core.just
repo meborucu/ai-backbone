@@ -8887,6 +8887,34 @@ ref-add url note="" mode="":
     case "$mode" in ""|live) ;; *) echo "The third word is live or nothing: just ref-add <folder> \"why\" live"; exit 1 ;; esac
     name=$(basename "${url%.git}" | tr '[:upper:]' '[:lower:]')
     esc() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
+    # The clone is named after the last word of its address, so two repositories
+    # can ask for one name, and the second was called "listed" and never fetched.
+    # A name that is taken is this reference again only when what holds it (its
+    # origin, or the first entry of that name, the one ref-fetch reads) came from
+    # one of the sources given. Compared and shown without a user or password,
+    # a closing / or .git.
+    plain() { printf '%s\n' "$1" | sed -E -e 's#^([A-Za-z][A-Za-z0-9+.-]*://)[^/@]*@#\1#' -e 's#/+$##' -e 's#\.git$##'; }
+    name_free() {
+      local n="$1" list=.references/references.toml there="" has="" h s; shift
+      if [ -e ".references/$n" ]; then
+        there=yes
+        if [ -e ".references/$n/.git" ]; then has=$(git -C ".references/$n" config --get remote.origin.url 2>/dev/null || true); fi
+      fi
+      if [ -f "$list" ] && N="$n" awk -F'"' '/^name *=/ && $2 == ENVIRON["N"] {f=1} END {exit !f}' "$list"; then
+        there=yes
+        h=$(N="$n" awk -F'"' '/^\[/ { if (f) exit } /^name *=/ && $2 == ENVIRON["N"] { f = 1 } f && /^(url|from|path) *=/ { print $2 }' "$list")
+        has="$has"$'\n'"$h"
+      fi
+      [ -n "$there" ] || return 0
+      while IFS= read -r h; do
+        [ -n "$h" ] || continue
+        for s in "$@"; do if [ -n "$s" ] && [ "$(plain "$h")" = "$(plain "$s")" ]; then return 0; fi; done
+      done <<< "$has"
+      h=$(awk 'NF { print; exit }' <<< "$has")
+      echo "Not added: the name $n is taken in .references/ by another repository${h:+ ($(plain "$h"))}."
+      echo "Clone this one there under another name by hand, then: just ref-add .references/<other name> \"why\""
+      exit 1
+    }
     # A git bundle (spec 028): an old repository's only copy often is one, and
     # git clone reads it. Cloned into .references/ under its name without
     # .bundle, and listed local only, with where it came from.
@@ -8895,6 +8923,7 @@ ref-add url note="" mode="":
       name=$(basename "$abs" .bundle | tr '[:upper:]' '[:lower:]')
       from="$abs"; home=$(cd "$HOME" 2>/dev/null && pwd -P || true)
       if [ -n "$home" ]; then case "$abs" in "$home"/*) from="~/${abs#"$home"/}" ;; esac; fi
+      name_free "$name" "$abs" "$from"
       mkdir -p .references; toml=.references/references.toml
       if [ -e ".references/$name" ]; then echo "  exists  .references/$name"
       else
@@ -8993,6 +9022,7 @@ ref-add url note="" mode="":
     if [ -f .references/references.toml ] && N="$name" awk -F'"' '/^\[/ { n = ""; l = 0 } /^name *=/ { n = $2 } /^status *=/ && $2 == "live" { l = 1 } n == ENVIRON["N"] && l { f = 1 } END { exit !f }' .references/references.toml; then
       echo "Not added: $name is the name of a live reference already (a folder read where it stands). Clone it under another name by hand, or remove that entry."; exit 1
     fi
+    if [ "$how" != listed ]; then name_free "$name" "${abs:-$url}" "$from" "$addr"; fi
     mkdir -p .references
     if [ ! -f .references/README.md ] && [ -f .ai-backbone/templates/references-README.md ]; then
       cp .ai-backbone/templates/references-README.md .references/README.md; echo "  added   .references/README.md"

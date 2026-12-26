@@ -4489,6 +4489,17 @@ check "and the folder it came from is not written"          "[ \"\$(cd '$lr' && 
 lr2="$tmp/s15-mirror"; mkdir -p "$lr2"
 ( cd "$lr2" && git init -qb main && echo x > x.txt && git add -A && git commit -qm "chore: a clone" --no-verify && git remote add origin https://example.com/someone/mirror.git ) >/dev/null 2>&1
 check "a folder that has an address elsewhere is listed with that address, fetching nothing" "just ref-add '$lr2' 'a clone of something public' && [ -f .references/s15-mirror/x.txt ] && grep -qx 'url    = \"https://example.com/someone/mirror.git\"' .references/references.toml"
+# Two repositories whose folder has one name: the second was called "listed" while the
+# folder held the first one, and it was fetched nowhere.
+for w in a b c; do
+  mkdir -p "$tmp/s15-$w/twin"
+  ( cd "$tmp/s15-$w/twin" && git init -qb main && echo "$w" > who.txt && git add -A && git commit -qm "chore: $w" --no-verify ) >/dev/null 2>&1
+done
+just ref-add "$tmp/s15-a/twin" 'the first' >/dev/null 2>&1
+out=$(just ref-add "$tmp/s15-b/twin" 'the second' 2>&1); rc=$?
+check "another repository of a name that is taken is refused, and the first is kept" "[ $rc -ne 0 ] && grep -q '^Not added: the name twin is taken .*s15-a/twin' <<<\"\$out\" && ! grep -q 'listed' <<<\"\$out\" && [ \"\$(cat .references/twin/who.txt)\" = a ] && [ \$(grep -c '^name   = \"twin\"' .references/references.toml) -eq 1 ]"
+check "and by its address too, which wrote a second entry nothing fetched" "! just ref-add 'file://$tmp/s15-b/twin' 'the second' >/dev/null 2>&1 && [ \$(grep -c '^name   = \"twin\"' .references/references.toml) -eq 1 ]"
+check "the same repository again is still listed already" "says 'listed  already' just ref-add '$tmp/s15-a/twin' again && says 'listed  already' just ref-add '$lr2' again && mv '$tmp/s15-c/twin' '$tmp/s15-c/trio' && just ref-add 'file://$tmp/s15-c/trio' x && says 'listed  already' just ref-add 'file://$tmp/s15-c/trio' again"
 mkdir -p .references/by-hand && echo notes > .references/by-hand/notes.txt
 check "a folder already in .references/ is listed where it stands" "just ref-add .references/by-hand 'moved here by hand' && grep -qF 'name   = \"by-hand\"' .references/references.toml && [ -f .references/by-hand/notes.txt ]"
 mkdir -p "$tmp/s15-loose" && echo x > "$tmp/s15-loose/f.txt"
@@ -5613,6 +5624,8 @@ git -C "$tmp/s28-old" bundle create "$tmp/Old.bundle" --all >/dev/null 2>&1
 check "ref-add clones a git bundle and lists it local only" "just ref-add '$tmp/Old.bundle' 'an old copy' >/dev/null 2>&1 && [ -f .references/old/f ] && grep -q '^from   = .*Old.bundle\"\$' .references/references.toml"
 git -C "$tmp/s28-old" bundle create "$tmp/One.bundle" "$(git -C "$tmp/s28-old" symbolic-ref --short HEAD)" >/dev/null 2>&1
 check "a bundle of one branch, which carries no HEAD, comes out with its files" "just ref-add '$tmp/One.bundle' 'one branch' >/dev/null 2>&1 && [ -f .references/one/f ]"
+mkdir -p "$tmp/s28-c"; cp "$tmp/One.bundle" "$tmp/s28-c/Old.bundle"
+check "another bundle of a name that is taken is refused, the same one is listed already" "! just ref-add '$tmp/s28-c/Old.bundle' other >/dev/null 2>&1 && [ \$(grep -c '^name   = \"old\"' .references/references.toml) -eq 1 ] && says 'listed  already' just ref-add '$tmp/Old.bundle' again"
 check "ref-add <folder> live lists it where it stands and clones nothing" "just ref-add '$tmp/s28-sib' 'a sibling' live >/dev/null 2>&1 && [ ! -e .references/s28-sib ] && grep -q '^status = \"live\"' .references/references.toml && says 's28-sib .local only, read where it stands' just ref-fetch"
 check "and a third word other than live is refused" "! just ref-add '$tmp/s28-sib' x lively 2>/dev/null"
 mkdir -p "$tmp/s28-b/s28-sib"
