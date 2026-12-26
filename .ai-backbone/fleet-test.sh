@@ -83,7 +83,8 @@ case "$task" in *UNTRACKED*) echo wip > "wip-$name.txt" ;; esac
 case "$task" in *SWALLOW*) mkdir -p src/files; echo "canary-$name" > src/files/parser.py ;; esac
 case "$task" in *NEWPKG*) mkdir -p pkg/files; echo x > pkg/files/parser.py ;; esac
 case "$task" in *OUTPUTS*)
-  mkdir -p target/debug node_modules/dep src/__pycache__ files/env/pkg src/lib
+  mkdir -p target/debug node_modules/dep src/__pycache__ files/env/pkg src/lib site/js
+  echo x > site/js/hooks.py
   echo x > target/debug/gen.rs; echo x > node_modules/dep/index.js; echo x > src/__pycache__/m.py; echo x > .env
   : > files/env/pyvenv.cfg; echo x > files/env/pkg/dep.py; echo x > files/notes.txt; echo x > src/lib/app.js; echo x > src/local.gen.py ;; esac
 case "$task" in *GHOST*) echo "Done: commit 3f50c44, tree clean" ;; esac
@@ -414,7 +415,7 @@ check "an ordinary worker with one real commit, which it names, beside a hash in
 # A source file the worker wrote that git ignores is not in the commit, though the gate would
 # find it in the worktree (n-f7263e). What a build, an install or a person left ignored is no STOP.
 fi="$fl/ignored"; git init -q -b main "$fi"
-( cd "$fi" && printf 'files/\ntarget/\nnode_modules/\n__pycache__/\nlib/\n.env\n*.gen.py\n' > .gitignore && mkdir src && echo a > src/app.ts && git add -A && git commit -q -m init )
+( cd "$fi" && printf 'files/\ntarget/\nnode_modules/\n__pycache__/\nlib/\nsite/\n.env\n*.gen.py\n' > .gitignore && mkdir src && echo a > src/app.ts && git add -A && git commit -q -m init )
 fi_lane() {  # name gate task: a lane on that repository
   local f; f="$fl/home/jobs/started/$(date +%F)/alpha--$1.job"
   printf 'repo=%s\ngate=%s\n---\n%s\n' "$fi" "$2" "$3" > "$f"; flt lane "$f" > /dev/null 2>&1
@@ -425,8 +426,8 @@ check "a source file the worker wrote under a folder .gitignore swallows stops t
 check "its worktree is kept with the file in it, and no log holds the file's content" \
   "[ -f '$fi/.cache-wt/fleet-swallow/src/files/parser.py' ] && fl_has swallow 'worktree kept at' && ! grep -rq canary-swallow '$fl/logs'"
 git -C "$fi" worktree remove --force "$fi/.cache-wt/fleet-swallow" > /dev/null 2>&1
-fi_lane outputs "ls target/debug/gen.rs node_modules/dep/index.js src/__pycache__/m.py .env files/env/pkg/dep.py src/lib/app.js src/local.gen.py" "OUTPUTS"
-check "target/, node_modules/, __pycache__, an .env, a virtual environment, compiled JavaScript and a file ignored by its own name stop nothing" \
+fi_lane outputs "ls site/js/hooks.py target/debug/gen.rs node_modules/dep/index.js src/__pycache__/m.py .env files/env/pkg/dep.py src/lib/app.js src/local.gen.py" "OUTPUTS"
+check "target/, node_modules/, a built site/, __pycache__, an .env, a virtual environment, compiled JavaScript and a file ignored by its own name stop nothing" \
   "fl_log outputs; fl_has outputs 'ACCEPTED -> main' && git -C '$fi' cat-file -e main:work-outputs.txt"
 { cat "$fl/fleet.conf"; echo "fleet_prepare() { echo 'mkdir -p src/files; echo x > src/files/old.py'; }"; } > "$fl/prep.conf"
 fi_f="$fl/home/jobs/started/$(date +%F)/alpha--prepared.job"

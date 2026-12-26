@@ -811,7 +811,7 @@ keep_work() {  # commit what is in the worktree as WIP; prints the branch
 #   - it is no compiler's JavaScript: .d.ts never counts, nor .js in a repository that tracks
 #     TypeScript or Rust, nor .js named as a tracked file is.
 # Only names are read here, never a file's content.
-IGNORED_OUT='^([.].*|target|node_modules|bower_components|jspm_packages|vendor|third_party|venv|env|virtualenv|site-packages|eggs|sdist|wheels|pods|carthage|deriveddata|xcuserdata|ephemeral|obj|_build|deps|elm-stuff|gen|generated|__.*__|.*(cache|coverage|htmlcov|report|test-results|graphify-out|storybook-static).*|(cmake-)?(build|dist|out|output|tmp|temp|scratch|logs?|downloads?)([-_].*)?)$'
+IGNORED_OUT='^([.].*|target|node_modules|bower_components|jspm_packages|vendor|third_party|venv|env|virtualenv|site-packages|eggs|sdist|wheels|pods|carthage|deriveddata|xcuserdata|ephemeral|obj|_build|_?site|public|staticfiles|deps|elm-stuff|gen|generated|__.*__|.*(cache|coverage|htmlcov|report|test-results|graphify-out|storybook-static).*|(cmake-)?(build|dist|out|output|tmp|temp|scratch|logs?|downloads?)([-_].*)?)$'
 IGNORED_SRC='[.](py|rs|go|tsx?|jsx?|mjs|cjs|vue|svelte|astro|dart|swift|kts?|java|scala|c|cc|cpp|h|hpp|mm?|cs|rb|php|exs?|erl|hs|ml|lua|pl|sh|bash|sql|zig|nim|proto|graphql|tf)$'
 ignored_now() { git -C "$1" ls-files -o -i --exclude-standard --directory -z 2>/dev/null | tr '\0' '\n'; }  # worktree: a wholly ignored folder is one line, "<dir>/"
 ignored_new() {  # stdin: tracked files, a line //, IGNORED_BEFORE, a line //, ignored paths; prints those that may count ($1: any, or source files only)
