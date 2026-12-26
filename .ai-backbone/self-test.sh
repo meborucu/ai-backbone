@@ -1731,6 +1731,11 @@ check "no line of the backbone's own backlog carries what a note may not" "[ -z 
 # No tracked file names a project next to this backbone on this machine
 # (nothing next to it on a runner: the check bites on the maintainer's machine).
 check "the backlog holds open lines, or a built line ticked with its commit, each dated and with an id, or a question for the maintainer" "! grep -vE '^- \[x\] [0-9]{4}-[0-9]{2}-[0-9]{2}, n-[0-9a-f]{6}: (.*[0-9a-f]{7}|.*\\(uncommitted\\))|^- \\[[ ?]\\] [0-9]{4}-[0-9]{2}-[0-9]{2}, n-[0-9a-f]{6}: |^[^ -]|^\$' '$root/docs/backlog.md'"
+# merge=union keeps both sides of an edited line, so two branches that change
+# neighbouring lines leave one note there twice, open and ticked. An id named
+# in another line's text does not count.
+twice=$(sed -nE 's/^- \[.\] [^,]*, (n-[0-9a-f]+): .*/\1/p' "$root/docs/backlog.md" | sort | uniq -d | tr '\n' ' ')
+check "no id stands twice in the backlog" "[ -z \"\$twice\" ] || { echo \"twice in docs/backlog.md: \$twice(keep the true line of each)\"; false; }"
 sib=$(just _sibling-names "$root" | tr '\n' '|')
 # The gate's author is the maker (2026-11-11), taken out before the scan the
 # way _no-project-names takes out the backbone's GitHub address. A name that
