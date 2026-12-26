@@ -4395,9 +4395,10 @@ _sandbox *args:
         echo ';; Other repositories.'
         sibling_repos | while IFS= read -r p; do echo "(deny file-read* file-write* (subpath $(q "$p")))"; done
         listed=()
-        while IFS= read -r p; do listed+=("$p"); done < <(listed_projects)
-        for p in ${listed[@]+"${listed[@]}"}; do echo "(deny file-read* file-write* (subpath $(q "$p")))"; done
+        # A parent before what it holds, each with its kept allows.
+        while IFS= read -r p; do listed+=("$p"); done < <(listed_projects | LC_ALL=C sort)
         for p in ${listed[@]+"${listed[@]}"}; do
+          echo "(deny file-read* file-write* (subpath $(q "$p")))"
           keep_allowed "$p" 'file-read*' ${ro[@]+"${ro[@]}"}
           keep_allowed "$p" 'file-read* file-write*' ${rw[@]+"${rw[@]}"}
         done

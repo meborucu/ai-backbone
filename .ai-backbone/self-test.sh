@@ -8548,7 +8548,7 @@ for sr_l in projects Desktop/projects; do
   sr_in git -C "$sr_p/job" init -qb main
   sr_in git -C "$sr_p/job" add secret.txt; sr_in git -C "$sr_p/job" commit -qm "chore: init"
   sr_in git -C "$sr_p/job" worktree add -q -b lane "$sr_h/wt/job" main
-  sr_mac() { sr_in PATH="$sr/mac:$PATH" just -f "$sr/mac/Justfile" -d "$2" _sandbox profile "$1" --repo "$2" --ro "$sr_p" --rw "$sr_p/other/tools/cargo"; }
+  sr_mac() { sr_in PATH="$sr/mac:$PATH" just -f "$sr/mac/Justfile" -d "$2" _sandbox profile "$1" --repo "$2" --ro "$sr_p" --ro "$sr_p/g" --rw "$sr_p/other/tools/cargo"; }
   sr_mac "$sr_h/job.sb" "$sr_p/job"; sr_mac "$sr_h/wt.sb" "$sr_h/wt/job"
   check "projects in ~/$sr_l: the macOS profile denies a sibling, a group shell or its repository, after an allow that covers them" \
     "sr_deny '$sr_p/other' '$sr_h/job.sb' && { sr_deny '$sr_p/g' '$sr_h/job.sb' || sr_deny '$sr_p/g/repos/in' '$sr_h/job.sb'; } && sr_after '(deny file-read* file-write* (subpath \"$sr_p/other\"))' '(allow file-read* (subpath \"$sr_p\"))' '$sr_h/job.sb'"
@@ -8556,6 +8556,8 @@ for sr_l in projects Desktop/projects; do
     "sr_deny '$sr_h/more/far' '$sr_h/job.sb'"
   check "projects in ~/$sr_l: the job's own repository, itself a root, is not denied, nor a folder above it" \
     "[ -s '$sr_h/job.sb' ] && ! sr_deny '$sr_p/job' '$sr_h/job.sb' && ! sr_deny '$sr_p' '$sr_h/job.sb' && ! sr_deny '$sr_h' '$sr_h/job.sb'"
+  check "projects in ~/$sr_l: a parent's lines come before those of what it holds" \
+    "sr_after '(deny file-read* file-write* (subpath \"$sr_p/g/repos/in\"))' '(allow file-read* (subpath \"$sr_p/g\"))' '$sr_h/job.sb'"
   check "projects in ~/$sr_l: a worktree's job keeps its git folder, allowed after the denies" \
     "sr_after '(allow file-read* (subpath \"$sr_p/job/.git\"))' '(deny file-read* file-write* (subpath \"$sr_p/other\"))' '$sr_h/wt.sb'"
   if [ "$sr_l" = projects ]; then
