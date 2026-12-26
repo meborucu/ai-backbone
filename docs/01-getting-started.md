@@ -336,7 +336,9 @@ volume has under 60 GB free; the refusal names both numbers, and
 `DELEGATE_DISK_FLOOR_GB` changes the floor (0 turns it off). At most three cargo
 builds run at once, the workers' and the fleet's gates together
 (`DELEGATE_BUILD_CAP`): a job holds a slot while its cargo runs, not while it
-thinks, and a build past the cap waits. A worker whose shell puts another
+thinks, and a build past the cap waits. If the processes under a slot use no
+CPU for 15 minutes (`DELEGATE_BUILD_IDLE_MINUTES`, 0 turns it off), the waiting
+build says their pid and folder and stops nothing. A worker whose shell puts another
 `cargo` first holds a slot for its whole job and is refused at the cap.
 `DELEGATE_WAIT=1` waits
 and retries instead of refusing. A disk drop during the job writes one warning
