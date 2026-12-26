@@ -345,8 +345,8 @@ The forecast reads, from the first entry's `usage`, two windows with a
 one (about a week). `WINDOWS_<pool>` names them, `primary secondary` by default;
 `extra:<id>` takes one of `extraRateWindows`, `none` leaves one out. A provider
 that fails, hangs past 120 seconds or prints no usage is a QUOTA-UNREAD line
-once, and until it reads again the pool runs on its slots alone. Linux has no
-provider yet; its pools run with `none`.
+once, and until it reads again the pool runs on its slots alone. On Linux only
+`claude` reads a quota; other pools run with `none`.
 
 **The forecast.** Each reading is a sample: the time, each window's use and
 reset, and how many of the pool's jobs run. For each window:
