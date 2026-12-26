@@ -7112,7 +7112,20 @@ check "accept refuses to sign over a merge with work of its own: the branch, its
   "[ \$d_rc -ne 0 ] && d_one && grep -qxF \"\$mg_line\" <<<\"\$d_out\" && [ \"\$(git -C \"\$dproj\" rev-parse \"refs/heads/\$mg_br\")\" = \"\$mg_tip\" ] && [ \"\$(git -C \"\$dproj\" config --get \"branch.\$mg_br.delegateUnsigned\")\" = 1 ] && [ \"\$(git -C \"\$dproj\" rev-parse main)\" = \"\$mg_main\" ]"
 d_accept_as squash ok "" "" delegate-accept "$mg_br"
 check "and accepted as that line says, main holds all of it in a signed commit" "mg_landed"
+# Accepted from main, the branch checked out nowhere, and with a name the shell would read as more than a word.
+d_merged elsewhere own.txt
+mg_br="delegate/2026-12-26-it's"; git -C "$dproj" branch -m "$mg_br"; git -C "$dproj" checkout -q main
+d_run ok "" "" delegate-accept "$mg_br"
+check "a branch checked out nowhere gets that line too, not only that it could not be signed" \
+  "[ \$d_rc -ne 0 ] && d_one && grep -q 'holds work of its own.* run DELEGATE_ACCEPT=squash just delegate-accept ' <<<\"\$d_out\" && [ \"\$(git -C \"\$dproj\" rev-parse \"refs/heads/\$mg_br\")\" = \"\$mg_tip\" ]"
+mg_way=$(sed -n 's/.* run \(DELEGATE_ACCEPT=squash just .*\)$/\1/p' <<<"$d_out")
+just() { d_run ok "" "" "$@"; }
+eval "${mg_way:-false}" || true
+unset -f just
+check "and its command, run as printed, lands all of it" "mg_landed"
+# The merge is signed and the repository shows signatures: what git says of one is no work of the merge's.
 d_merged cleanmerge ""
+git -C "$dproj" commit -q --amend --no-edit; git -C "$dproj" config log.showSignature true
 d_run ok "" "" delegate-accept
 check "a clean merge is signed and accepted as ever, with both sides" "mg_landed && ! grep -q '^squashed' <<<\"\$d_out\""
 # n-466fdf: accepted from the delegate branch itself, with the branch recorded
