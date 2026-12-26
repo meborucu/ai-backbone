@@ -8,6 +8,9 @@ set -uo pipefail
 # before "AGENTS.md", and a skill name read from ls comes out painted, so a
 # note about that skill is refused. Measured with CLICOLOR_FORCE=1.
 unset CLICOLOR CLICOLOR_FORCE
+# A Turkish machine's grep and sed leave "i" out of [a-z], and the checks below
+# read names with it: seven of them failed there on names cut at the i.
+export LC_COLLATE=C
 # git hands a hook its own GIT_DIR and GIT_INDEX_FILE, and this suite runs as a
 # hook on every commit that touches the core. From a linked worktree those point
 # into the real repository, so every `git init`, `git add` and `git remote` the
@@ -794,6 +797,17 @@ kinds_named() {
   [ "$n" -ge 5 ]
 }
 check "and every kind of commit message that save accepts" "kinds_named"
+# Linux's tr_TR leaves "i" out of [a-z], so a recipe's own grep and sed cut every
+# name with an i in it. The suite pins its collation above; these two set the
+# Turkish one themselves, the way a person's shell does.
+check "recipes match [a-z] in the C collation, whatever the machine's language" \
+  "[ \"\$(env -u LC_ALL LC_COLLATE=tr_TR.UTF-8 just --evaluate LC_COLLATE)\" = C ]"
+if grep -qiE '^tr_TR\.utf-?8$' <<< "$(locale -a 2>/dev/null)"; then
+  check "and with a Turkish locale the swift layer is still found" \
+    "[[ \" \$(env -u LC_ALL LC_COLLATE=tr_TR.UTF-8 just _examples '$root' stack) \" == *' swift '* ]]"
+else
+  echo "  skipped: this machine has no tr_TR locale, so the swift layer was not looked for in Turkish"
+fi
 check "the spec skill asks for a question that carries its answer" "grep -q 'the answer you would give' .agents/skills/spec/SKILL.md && grep -q 'each with the answer you' .ai-backbone/templates/spec.md"
 # Spec 025: a role is a skill with seven parts, so an agent with no skill
 # support follows it by reading the file, and the team skill lists every role
