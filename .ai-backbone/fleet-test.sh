@@ -82,6 +82,14 @@ case "$task" in *MOVEMAIN*) echo "$name" > "$FL/repo/moved-$name.txt"; git -C "$
 case "$task" in *NEWATMAIN*) git checkout -q -b "delegate/w-$AI_BACKBONE_FLEET_JOB-2" main ;; esac
 case "$task" in *RESETMAIN*) git reset -q --hard main ;; esac
 case "$task" in *UNTRACKED*) echo wip > "wip-$name.txt" ;; esac
+# Files git ignores (n-f7263e): a source file under the bare rule files/, and what a build leaves.
+case "$task" in *SWALLOW*) mkdir -p src/files; echo "canary-$name" > src/files/parser.py ;; esac
+case "$task" in *NEWPKG*) mkdir -p pkg/files; echo x > pkg/files/parser.py ;; esac
+case "$task" in *OUTPUTS*)
+  mkdir -p target/debug node_modules/dep src/__pycache__ files/env/pkg src/lib site/js
+  echo x > site/js/hooks.py
+  echo x > target/debug/gen.rs; echo x > node_modules/dep/index.js; echo x > src/__pycache__/m.py; echo x > .env
+  : > files/env/pyvenv.cfg; echo x > files/env/pkg/dep.py; echo x > files/notes.txt; echo x > src/lib/app.js; echo x > src/local.gen.py ;; esac
 case "$task" in *GHOST*) echo "Done: commit 3f50c44, tree clean" ;; esac
 case "$task" in *NOCOMMIT*) exit 0 ;; esac
 printf '%s\n' "${DELEGATE_EFFORT:-unset}" > "$FL/effort-$name"
@@ -440,6 +448,38 @@ fl_unkeep ghost
 flt lane "$(fl_job saycommit "ls work-saycommit.txt" "SAYCOMMIT")" > /dev/null 2>&1
 check "an ordinary worker with one real commit, which it names, beside a hash in a URL and a test name, is still gated and merged" \
   "fl_log saycommit; grep -q '^commit ' '$fl/logs/alpha--saycommit.out' && fl_has saycommit 'GATE on delegate/w-alpha--saycommit' && fl_has saycommit 'ACCEPTED -> main' && git -C '$fr' cat-file -e main:work-saycommit.txt && [ ! -e '$fr/.cache-wt/fleet-saycommit' ]"
+
+# A source file the worker wrote that git ignores is not in the commit, though the gate would
+# find it in the worktree (n-f7263e). What a build, an install or a person left ignored is no STOP.
+fi="$fl/ignored"; git init -q -b main "$fi"
+( cd "$fi" && printf 'files/\ntarget/\nnode_modules/\n__pycache__/\nlib/\nsite/\n.env\n*.gen.py\n' > .gitignore && mkdir src && echo a > src/app.ts && git add -A && git commit -q -m init )
+fi_lane() {  # name gate task: a lane on that repository
+  local f; f="$fl/home/jobs/started/$(date +%F)/alpha--$1.job"
+  printf 'repo=%s\ngate=%s\n---\n%s\n' "$fi" "$2" "$3" > "$f"; flt lane "$f" > /dev/null 2>&1
+}
+fi_lane swallow "touch '$fl/swallow-gate-ran'; cat src/files/parser.py" "SWALLOW"
+check "a source file the worker wrote under a folder .gitignore swallows stops the lane before the gate, naming the file and the rule" \
+  "fl_log swallow; fl_has swallow 'STOP: .*src/files/parser.py (.gitignore:1:files/)' && [ ! -e '$fl/swallow-gate-ran' ] && ! fl_has swallow ACCEPTED && ! git -C '$fi' cat-file -e main:work-swallow.txt 2>/dev/null"
+check "its worktree is kept with the file in it, and no log holds the file's content" \
+  "[ -f '$fi/.cache-wt/fleet-swallow/src/files/parser.py' ] && fl_has swallow 'worktree kept at' && ! grep -rq canary-swallow '$fl/logs'"
+git -C "$fi" worktree remove --force "$fi/.cache-wt/fleet-swallow" > /dev/null 2>&1
+fi_lane outputs "ls site/js/hooks.py target/debug/gen.rs node_modules/dep/index.js src/__pycache__/m.py .env files/env/pkg/dep.py src/lib/app.js src/local.gen.py" "OUTPUTS"
+check "target/, node_modules/, a built site/, __pycache__, an .env, a virtual environment, compiled JavaScript and a file ignored by its own name stop nothing" \
+  "fl_log outputs; fl_has outputs 'ACCEPTED -> main' && git -C '$fi' cat-file -e main:work-outputs.txt"
+{ cat "$fl/fleet.conf"; echo "fleet_prepare() { echo 'mkdir -p src/files; echo x > src/files/old.py'; }"; } > "$fl/prep.conf"
+fi_f="$fl/home/jobs/started/$(date +%F)/alpha--prepared.job"
+printf 'repo=%s\ngate=%s\n---\n%s\n' "$fi" "ls src/files/old.py" "plain" > "$fi_f"
+env FLEET_HOME="$fl/home" FLEET_CONF="$fl/prep.conf" FLEET_DELEGATE="$fl/delegate" FL="$fl" PATH="$fl/devbin:$PATH" bash "$fleet_sh" lane "$fi_f" > /dev/null 2>&1
+check "nor does an ignored source file that was there before the worker started" "fl_log prepared; fl_has prepared 'ACCEPTED -> main'"
+fi_lane newpkg "true" "NEWPKG"
+check "one such file in a new folder counts as one, and the STOP line says to remove the worktree before a regate" \
+  "fl_log newpkg; fl_has newpkg 'STOP: git ignores 1 source file(s) .*: pkg/files/parser.py (.gitignore:1:files/); .*remove the worktree before a regate'"
+git -C "$fi" worktree remove --force "$fi/.cache-wt/fleet-newpkg" > /dev/null 2>&1
+# A lane that ends before that check: its WIP commit lacks the file as well, so the worktree stays.
+fi_lane early "true" "NEWPKG UNTRACKED NOCOMMIT"
+check "a lane whose worker did not commit keeps the worktree when git ignores a source file the worker wrote, and says so" \
+  "fl_log early; fl_has early 'kept as a WIP commit' && fl_has early 'STOP: git ignores 1 source file(s) the worker wrote, so no commit holds them: pkg/files/parser.py' && [ -f '$fi/.cache-wt/fleet-early/pkg/files/parser.py' ]"
+git -C "$fi" worktree remove --force "$fi/.cache-wt/fleet-early" > /dev/null 2>&1
 git -C "$fr" branch fl-even main
 check "regate of a branch equal to main is refused with the no-commit STOP, and the gate never runs" \
   "! flt regate '$fr' fl-even \"touch '$fl/even-gate-ran'\" > /dev/null 2>&1 && grep -q 'STOP fl-even: the branch holds no commit beyond main' '$fl/logs/fleet.log' && [ ! -e '$fl/even-gate-ran' ] && ! grep -q 'ACCEPTED fl-even' '$fl/logs/fleet.log' && git -C '$fr' show-ref --verify --quiet refs/heads/fl-even"

@@ -1,0 +1,1 @@
+**`just backbone-note` finishes in a project whose AGENTS.md has no `brain_lang` row, and `just doctor` warns about a bubblewrap that fails without a word.** The first stopped after the note, with no record of it in the project's `brain/`; the second said nothing.

@@ -32,6 +32,8 @@
 #     none of it, and one pinned to a commit at another commit refuses the gate (REF-DRIFT);
 #   - work a worker did not commit is kept as a WIP commit, never removed with its worktree, also
 #     when the lane is stopped inside git commit;
+#   - a source file the worker wrote that git ignores stops the lane before its gate, which
+#     would pass on a file the commit does not hold;
 #   - a lane says ACCEPTED only after main really holds the gated commit, else STOP;
 #   - a lane writes its log file first: a terminal that is gone costs it nothing;
 #   - a lane ends by stopping the CPU-load helpers its job started and the simulators and
@@ -828,6 +830,73 @@ keep_work() {  # commit what is in the worktree as WIP; prints the branch; 1, gi
 # --no-verify leaves prepare-commit-msg and the post- hooks on; an empty hooks path does not.
 wip_git() { git -C "$wt" -c core.hooksPath=/dev/null "$@" >>"$LOG" 2>&1; }
 
+# Source files the worker wrote that git ignores (n-f7263e): the commit lacks them, yet the gate
+# would find them in the worktree and pass on what main never gets. Each as "<file> (<rule>)".
+# Only what is surely that: a wrong STOP costs a good job, a missed odd case costs what it did
+# before. A file counts when all of this holds:
+#   - it, or a folder it is in, was not ignored there when the worker started (IGNORED_BEFORE);
+#   - its name ends as source code does;
+#   - a tracked .gitignore ignores its folder by a bare name (files/), which matches at any
+#     depth. A rule with a path (/gen/, web/out/) or for the file's own name (.env, *.gen.py)
+#     meant it, and so did a .gitignore a tool wrote into its own folder;
+#   - no folder on its path is a build's, an installer's, a cache's or a scratch one, by its
+#     name, by a leading dot, or by the CACHEDIR.TAG or pyvenv.cfg the tool left in it;
+#   - it is no compiler's JavaScript: .d.ts never counts, nor .js in a repository that tracks
+#     TypeScript or Rust, nor .js named as a tracked file is.
+# Only names are read here, never a file's content.
+IGNORED_OUT='^([.].*|target|node_modules|bower_components|jspm_packages|vendor|third_party|venv|env|virtualenv|site-packages|eggs|sdist|wheels|pods|carthage|deriveddata|xcuserdata|ephemeral|obj|_build|_?site|public|staticfiles|deps|elm-stuff|gen|generated|__.*__|.*(cache|coverage|htmlcov|report|test-results|graphify-out|storybook-static).*|(cmake-)?(build|dist|out|output|tmp|temp|scratch|logs?|downloads?)([-_].*)?)$'
+IGNORED_SRC='[.](py|rs|go|tsx?|jsx?|mjs|cjs|vue|svelte|astro|dart|swift|kts?|java|scala|c|cc|cpp|h|hpp|mm?|cs|rb|php|exs?|erl|hs|ml|lua|pl|sh|bash|sql|zig|nim|proto|graphql|tf)$'
+ignored_now() { git -C "$1" ls-files -o -i --exclude-standard --directory -z 2>/dev/null | tr '\0' '\n'; }  # worktree: a wholly ignored folder is one line, "<dir>/"
+ignored_new() {  # stdin: tracked files, a line //, IGNORED_BEFORE, a line //, ignored paths; prints those that may count ($1: any, or source files only)
+  awk -v what="$1" -v out="$IGNORED_OUT" -v src="$IGNORED_SRC" '
+    function stem(p) { sub(/.*\//, "", p); sub(/[.][^.]*$/, "", p); return p }
+    $0 == "//" { part++; next }
+    part == 0 { if ($0 ~ /[.](tsx?|rs)$/) compiled = 1; tracked[stem($0)]; next }
+    part == 1 { before[$0]; next }
+    { if ($0 in before) next
+      n = split($0, d, "/"); up = ""
+      for (i = 1; i < n; i++) { up = up d[i] "/"; if (up in before || tolower(d[i]) ~ out) next }
+      if (what == "source") {
+        if ($0 !~ src || /[.]d[.]ts$/) next
+        if (/[.][mc]?js$/ && (compiled || stem($0) in tracked)) next
+      }
+      print }'
+}
+swallowed() {  # worktree
+  local e p dir last="" why="" up
+  {
+    git -C "$1" ls-files; printf '//\n%s\n//\n' "$IGNORED_BEFORE"
+    { printf '//\n%s\n//\n' "$IGNORED_BEFORE"; ignored_now "$1"; } | ignored_new any | while IFS= read -r e; do
+      case "$e" in */) ( cd "$1" && find "./$e" -type f 2>/dev/null ) | sed 's#^\./##; s#//*#/#g' ;; *) printf '%s\n' "$e" ;; esac
+    done | sort -u   # git lists a new folder and the ignored one in it: pkg/ and pkg/files/
+  } | ignored_new source | while IFS= read -r p; do
+    case "$p" in */*) dir=${p%/*} ;; *) continue ;; esac
+    if [ "$dir" != "$last" ]; then
+      last=$dir; why=$(folder_rule "$1" "$dir"); up=$dir
+      while [ -n "$why" ]; do
+        if [ -e "$1/$up/CACHEDIR.TAG" ] || [ -e "$1/$up/pyvenv.cfg" ]; then why=""; fi
+        case "$up" in */*) up=${up%/*} ;; *) break ;; esac
+      done
+    fi
+    [ -z "$why" ] || printf '%s (%s)\n' "$p" "$why"
+  done
+}
+swallowed_stop() {  # worktree, what follows from it: the STOP line for such files, their worktree kept; fails when there are none
+  local lost; lost=$(swallowed "$1"); [ -n "$lost" ] || return 1
+  KEEP_WT=1
+  event "STOP: git ignores $(printf '%s\n' "$lost" | grep -c .) source file(s) the worker wrote, so $2: $(printf '%s\n' "$lost" | head -3 | paste -sd ' ' -); not gated, worktree kept at $1: narrow the rule or git add -f there, commit, and remove the worktree before a regate"
+}
+folder_rule() {  # worktree, folder in it: "<.gitignore>:<line>:<pattern>" when a tracked .gitignore ignores it by a bare name
+  local rule from pat
+  rule=$(git -C "$1" check-ignore -v --no-index -- "$2" 2>/dev/null) || return 0
+  rule=${rule%%"$(printf '\t')"*}; from=${rule%%:*}; pat=${rule#*:}; pat=${pat#*:}
+  pat=${pat#\*\*/}; pat=${pat%/}
+  case "$pat" in ''|*/*|'!'*|'*'|'**') return 0 ;; esac
+  case "$from" in .gitignore|*/.gitignore) ;; *) return 0 ;; esac
+  git -C "$1" ls-files --error-unmatch -- "$from" > /dev/null 2>&1 && printf '%s' "$rule"
+  return 0
+}
+
 # ── the lane ─────────────────────────────────────────────────
 lane() {
   local jf=$1
@@ -887,6 +956,7 @@ lane() {
   local title; title=$(grep -m1 '^Title:' "$taskf" | sed 's/^Title: *//'); [ -n "$title" ] || title=$(head -c 80 "$taskf" | tr '\n' ' ')
   event "START ($worker, $mode${EFFORT:+, effort $EFFORT}): $title"
   local before; before=$(git -C "$wt" rev-parse HEAD)
+  IGNORED_BEFORE=$(ignored_now "$wt")
   run_worker
   stop_helpers
   br=$(git -C "$wt" branch --show-current)
@@ -920,6 +990,8 @@ lane() {
       || { KEEP_WT=1; event "STOP: tracked changes left on $br could not be committed (see $job.log); worktree kept at $wt; not gated"; exit 4; }
     event "STOP: tracked changes left on $br, kept as a WIP commit there; not gated"; exit 4
   fi
+  if swallowed_stop "$wt" "$br lacks what the gate would find"; then record_gate "$br"; exit 4; fi
+  unset IGNORED_BEFORE   # checked: what is new there from here on is the gate's
   # One lock per repository from the rebase to the accept: gates start servers on fixed
   # ports, and what was gated is what main becomes.
   lock_take "repo-$(repo_key "$repo")"; HELD="repo-$(repo_key "$repo")"
@@ -1039,6 +1111,8 @@ lane_end() {
         KEEP_WT=1; event "STOP: the lane was stopped and its work could not be committed (see $job.log); worktree kept at $wt"
       fi
     fi
+    # A lane that ends before its check for ignored source files: a WIP commit lacks them too.
+    if [ -n "${IGNORED_BEFORE+x}" ] && [ -z "${KEEP_WT:-}" ]; then swallowed_stop "$wt" "no commit holds them"; fi
     take_back_links "$wt"; unlink_refs
     if [ -n "${KEEP_WT:-}" ]; then say "worktree kept at $wt"
     else git -C "$repo" worktree remove --force "$wt" >/dev/null 2>&1; fi

@@ -1,0 +1,1 @@
+**The backbone clones and links its own repository at `yerly-tech/ai-backbone`.** `just template-update` without a local copy cloned the old `yerlytech` address, and a new project's README linked to it; both worked only through GitHub's redirect. The comment in `setup.sh` now says that `docs/upstream.toml` watches `pypi:rust-just`.

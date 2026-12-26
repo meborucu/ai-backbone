@@ -200,7 +200,7 @@ too. `just fleet regate` does the same.
    ends that commit and its hook first, then commits with the hooks off. When
    git cannot commit (a rebase with conflicts, an index it cannot read), the
    worktree stays, the STOP line says where, and `<job>.log` holds git's reason.
-   Two more refusals come before any
+   Three more refusals come before any
    rebase or gate, each one STOP line that keeps the worktree for the desk:
    - `STOP: the worker named commit <id>, which this repository does not hold`:
      the worker's output (`<job>.out`) names a commit, as `commit <hex>` or
@@ -211,6 +211,19 @@ too. `just fleet regate` does the same.
      <main>..<branch>` is 0, as when main moved during the run and the worker
      ended on a new branch at it, or moved its own branch onto it. A dirty tree
      is kept as a `wip:` commit on that branch first, and the line says so.
+   - `STOP: git ignores <n> source file(s) the worker wrote, ...`: a bare folder
+     rule such as `files/` in a tracked `.gitignore` also matched a folder of
+     new code, so the commit lacks it while the gate would find it in the
+     worktree. The line names the first three files, each with its rule. Narrow
+     the rule (`/files/`) or `git add -f` the file, commit, remove the worktree
+     (while it stands regate is refused its own), then `just fleet regate`. A
+     lane that ends before this check, stopped or with no commit, looks too: its
+     `wip:` commit lacks such a file as well, so the line comes after the one
+     for its end and the worktree stays. What was ignored there before the worker started,
+     build output, dependency and cache folders, scratch folders and a file
+     ignored by its own name (`.env`) stop nothing; `swallowed` in
+     `.ai-backbone/fleet.sh` holds the whole rule, and a file it is unsure of
+     passes.
 
    `just fleet regate` refuses such a branch too, before its worktree:
    `STOP <branch>: the branch holds no commit beyond <main>; nothing to gate`.
@@ -353,8 +366,8 @@ The forecast reads, from the first entry's `usage`, two windows with a
 one (about a week). `WINDOWS_<pool>` names them, `primary secondary` by default;
 `extra:<id>` takes one of `extraRateWindows`, `none` leaves one out. A provider
 that fails, hangs past 120 seconds or prints no usage is a QUOTA-UNREAD line
-once, and until it reads again the pool runs on its slots alone. Linux has no
-provider yet; its pools run with `none`.
+once, and until it reads again the pool runs on its slots alone. On Linux only
+`claude` reads a quota; other pools run with `none`.
 
 **The forecast.** Each reading is a sample: the time, each window's use and
 reset, and how many of the pool's jobs run. For each window:
@@ -632,6 +645,9 @@ Each has a check in `.ai-backbone/fleet-test.sh`:
 - A reference checkout pinned by commit is checked before the gate: google/A2UI,
   pinned at 36725ee, had drifted to 496df0e in `target/refs`, and conformance
   ran against the wrong upstream and went red on main (2026-11-27).
+- A source file git ignores stops the lane before its gate: one under a folder a
+  bare `files/` rule matched was in no commit, and the gate passed because it
+  still sat in the worktree (2026-12-22).
 - A lane says ACCEPTED only after main really holds the gated branch.
 - A lane writes its log file first; a terminal that is gone costs it nothing.
 - A wait reads a process id from a file. `pgrep -f <script>` run from a wrapper
