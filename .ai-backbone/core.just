@@ -18,6 +18,12 @@
 # UTF-8 mode makes every Python a recipe runs read and write UTF-8.
 export PYTHONUTF8 := "1"
 
+# In some locales [a-z] is not the 26 letters: on Linux, tr_TR leaves "i" out of
+# it in grep, sed and bash's =~, so `just stack` never offered swift there. The
+# collation decides that; messages, dates and the letters themselves keep the
+# person's locale. An LC_ALL the person exports still wins over this.
+export LC_COLLATE := "C"
+
 # Per-machine settings (spec 060). Only this project's own `.env.backbone` is
 # read, never a parent folder's and never a `.env`, and only the names below are
 # exported, the shell's value first. The file is `KEY=value` lines: `#` starts a

@@ -8,6 +8,9 @@ set -uo pipefail
 # before "AGENTS.md", and a skill name read from ls comes out painted, so a
 # note about that skill is refused. Measured with CLICOLOR_FORCE=1.
 unset CLICOLOR CLICOLOR_FORCE
+# A Turkish machine's grep and sed leave "i" out of [a-z], and the checks below
+# read names with it: seven of them failed there on names cut at the i.
+export LC_COLLATE=C
 # git hands a hook its own GIT_DIR and GIT_INDEX_FILE, and this suite runs as a
 # hook on every commit that touches the core. From a linked worktree those point
 # into the real repository, so every `git init`, `git add` and `git remote` the
@@ -794,6 +797,17 @@ kinds_named() {
   [ "$n" -ge 5 ]
 }
 check "and every kind of commit message that save accepts" "kinds_named"
+# Linux's tr_TR leaves "i" out of [a-z], so a recipe's own grep and sed cut every
+# name with an i in it. The suite pins its collation above; these two set the
+# Turkish one themselves, the way a person's shell does.
+check "recipes match [a-z] in the C collation, whatever the machine's language" \
+  "[ \"\$(env -u LC_ALL LC_COLLATE=tr_TR.UTF-8 just --evaluate LC_COLLATE)\" = C ]"
+if grep -qiE '^tr_TR\.utf-?8$' <<< "$(locale -a 2>/dev/null)"; then
+  check "and with a Turkish locale the swift layer is still found" \
+    "[[ \" \$(env -u LC_ALL LC_COLLATE=tr_TR.UTF-8 just _examples '$root' stack) \" == *' swift '* ]]"
+else
+  echo "  skipped: this machine has no tr_TR locale, so the swift layer was not looked for in Turkish"
+fi
 check "the spec skill asks for a question that carries its answer" "grep -q 'the answer you would give' .agents/skills/spec/SKILL.md && grep -q 'each with the answer you' .ai-backbone/templates/spec.md"
 # Spec 025: a role is a skill with seven parts, so an agent with no skill
 # support follows it by reading the file, and the team skill lists every role
@@ -1067,7 +1081,19 @@ for i in $(seq 1 12); do
   cap_pids="$cap_pids $!"
 done
 for cap_pid in $cap_pids; do suite_wait "$cap_pid" 60; done
-check "twelve agents started in one breath: eight pass and four are refused" "[ \$(grep -l deny '$hk'/p*.out | wc -l | tr -d ' ') -eq 4 ] && [ \$(wc -l < '$hk/ai-backbone-agents/s12/started' | tr -d ' ') -eq 8 ]"
+# Counts said first, so a red check shows them (n-184565).
+cap_split() { local no yes; no=$(grep -h deny "$hk/$1"*.out | wc -l | tr -d ' '); yes=$(wc -l < "$hk/ai-backbone-agents/$2/started" | tr -d ' '); echo "refused $no, counted $yes"; grep -hv deny "$hk/$1"*.out; [ "$no" -eq 4 ] && [ "$yes" -eq 8 ]; }
+check "twelve agents started in one breath: eight pass and four are refused" "cap_split p s12"
+# The mkdir of Ubuntu 26.04 (uutils 0.10.0) can exit 0 for a folder another call
+# has just made. This one always does, so a lock that trusts mkdir fails every time.
+mkdir -p "$hk/bin"; printf '#!/bin/sh\n"%s" "$@" 2>/dev/null; for d do :; done; [ -d "$d" ]\n' "$(command -v mkdir)" > "$hk/bin/mkdir"; chmod +x "$hk/bin/mkdir"
+cap_pids=""
+for i in $(seq 1 12); do
+  ( PATH="$hk/bin:$PATH" hcall s14 Agent u$i > "$hk/u$i.out" 2>&1 ) &
+  cap_pids="$cap_pids $!"
+done
+for cap_pid in $cap_pids; do suite_wait "$cap_pid" 60; done
+check "and the same with a mkdir that says yes to a folder already there" "cap_split u s14"
 echo 4 > "$hk/ai-backbone-agents/today-cap"
 for i in 1 2 3 4; do hcall s13 Agent q$i >/dev/null; done
 check "the day's number holds in the hook, under the machine's setting" "says 'the cap is 4' hcall s13 Agent q5"
