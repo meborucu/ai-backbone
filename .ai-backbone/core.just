@@ -10396,6 +10396,16 @@ _vault-copy mode="":
     case "$(cd "$place" 2>/dev/null && pwd -P)/" in "$(pwd -P)"/*)
       skip "brain/ was not copied: $place is inside this project. The place for second copies has to be a folder of its own." ;;
     esac
+    # The marker names the computer that wrote it. On a synced place another
+    # computer's copy may hold a newer journal, and rsync would lay this one's
+    # over it. Only the part before the first dot counts: a Mac's name ends in
+    # .local on one network and .lan on the next. No name on either side (an
+    # older marker, no hostname command): nothing to compare, the copy goes on.
+    on=$(sed -n 's/^Written by just .*, last on [^ ]* [^ ]* on \([^ ,]*\), from .*/\1/p' "$dest/about-this-copy.txt" 2>/dev/null || true)
+    me=$(hostname 2>/dev/null || true)
+    if [ -n "$on" ] && [ -n "$me" ] && [ "${on%%.*}" != "${me%%.*}" ]; then
+      skip "brain/ was not copied: $dest holds the copy written on the computer $on, and this one is $me. Nothing was written over it. If both are in use, give this one a folder of its own: git config --global ai-backbone.vault-copy \"<folder>\". If this computer was renamed or replaces that one, first put back into brain/ what only the copy holds, then remove $dest/about-this-copy.txt and run just session-end again."
+    fi
     was=$(sed -n 's/^Written by just session-end, last on .*, from //p; s/^Written by just _vault-copy, last on .*, from //p' "$dest/about-this-copy.txt" 2>/dev/null || true)
     # A project that moved can leave a link at its old path: the marker names
     # that path and it is this very folder, so the two are compared as real
@@ -10460,6 +10470,7 @@ _vault-copy mode="":
         echo
         echo "On a new disk: get the project from GitHub, copy brain/ into it, then just secrets-to-brain"
         echo "(it leaves a link at each path). Put a file left in secrets/ back at the same path."
+        echo "On a new computer, then remove this file: a copy another computer wrote is not written over."
         echo "This file says when the copy was written."
         echo "Whether the folder has reached a cloud since is the drive's to say."
       } > "$dest/about-this-copy.txt"
