@@ -30,7 +30,8 @@
 #     copy was installed from;
 #   - an ignored reference checkout a gate reads is linked in, never copied, a gate writes
 #     none of it, and one pinned to a commit at another commit refuses the gate (REF-DRIFT);
-#   - work a worker did not commit is kept as a WIP commit, never removed with its worktree;
+#   - work a worker did not commit is kept as a WIP commit, never removed with its worktree, also
+#     when the lane is stopped inside git commit; no hook scanned it, so no gate or accept takes it;
 #   - a lane says ACCEPTED only after main really holds the gated commit, else STOP;
 #   - a lane writes its log file first: a terminal that is gone costs it nothing;
 #   - a lane ends by stopping the CPU-load helpers its job started and the simulators and
@@ -199,7 +200,8 @@ install_self() {
 # ── git helpers ──────────────────────────────────────────────
 main_of() { local d; for d in main master; do git -C "$1" show-ref --verify --quiet "refs/heads/$d" && { echo "$d"; return; }; done; git -C "$1" symbolic-ref -q --short HEAD; }
 main_worktree() { git -C "$repo" worktree list --porcelain | awk -v b="refs/heads/$MAIN" '/^worktree / { w = substr($0, 10) } $1 == "branch" && $2 == b { print w; exit }'; }
-dirty() { [ -n "$(git -C "$1" status --porcelain ${2:-} 2>/dev/null)" ]; }
+# A tree git cannot read (a half-written index) counts as dirty: clean would let it be removed.
+dirty() { local s; s=$(git -C "$1" status --porcelain ${2:-} 2>/dev/null) || return 0; [ -n "$s" ]; }
 # The group shell a repository sits in (<shell>/repos/<name>, layout group or forks), else nothing.
 shell_of() {
   local p; p=$(dirname "$1")
@@ -700,6 +702,26 @@ stop_helpers() {
   for p in $list; do kill -0 "$p" 2>/dev/null && kill -KILL "$p" 2>/dev/null; done
   event "HELPERS-STOPPED: load helpers this job started, by PID:$list"
 }
+pid_tree() {  # pids: they and every process under them, one line
+  ps -A -o pid=,ppid= 2>/dev/null | awk -v t=" $* " '{ p[NR] = $1; q[NR] = $2 }
+    END { do { n = 0; for (i = 1; i <= NR; i++) if (index(t, " " q[i] " ") && !index(t, " " p[i] " ")) { t = t p[i] " "; n = 1 } } while (n); print t }'
+}
+stop_pids() {  # pids: TERM, five seconds to clean up after themselves, then KILL
+  local p live i=0
+  [ $# -gt 0 ] || return 0
+  kill -TERM "$@" 2>/dev/null
+  while :; do
+    live=""; for p in "$@"; do kill -0 "$p" 2>/dev/null && live="$live $p"; done
+    [ -n "$live" ] || return 0
+    [ $i -lt 25 ] || break
+    sleep 0.2; i=$((i + 1))
+  done
+  kill -KILL $live 2>/dev/null; sleep 0.2
+}
+job_gits() {  # the PIDs of this job's running git commands
+  local p
+  for p in $(ps -A -o pid=,comm= 2>/dev/null | awk '{ n = split($2, a, "/"); if (a[n] == "git") print $1 }'); do owned "$p" && printf '%s ' "$p"; done
+}
 booted() {   # sim:<udid> and emu:<serial>, one a line
   if command -v xcrun >/dev/null 2>&1; then
     xcrun simctl list devices booted 2>/dev/null | grep -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}' | sed 's/^/sim:/'
@@ -788,12 +810,28 @@ claimed_commits() {  # file
   grep -oE '(^|[[:space:]"`(*:,])[Cc]ommit +[0-9a-f]{7,64}([^0-9A-Za-z_/-]|$)|^\[[^] ]+( \(root-commit\))? [0-9a-f]{7,64}\]' "$1" 2>/dev/null \
     | sed -E 's/^.*[^0-9a-f]([0-9a-f]{7,64})[^0-9a-f]*$/\1/' | sort -u
 }
-keep_work() {  # commit what is in the worktree as WIP; prints the branch
-  local b; b=$(git -C "$wt" branch --show-current)
-  if [ -z "$b" ]; then b="fleet/$name-wip"; git -C "$wt" checkout -q -b "$b" || return 1; fi
-  git -C "$wt" add -A && git -C "$wt" commit -q --no-verify -m "wip: $1 (fleet job $name, not gated)" >/dev/null 2>&1 || return 1
+# A WIP commit skips every hook: a hook may be what hung, and red work is kept too. So nobody has
+# scanned it for secrets, and it must not leave its branch. After keep_work a lane only ends, and
+# holds_wip refuses the branch at each later door to main: the lane's gate, regate and
+# just delegate-accept, which looks for the same subject. Nothing here pushes but push_main, main
+# alone, and just publish refuses a checked-out delegate branch.
+keep_work() {  # commit what is in the worktree as WIP; prints the branch; 1, git's reason in the log, when it cannot
+  local b lock left
+  # The worker is gone, but a commit it started can live on in its hook (n-32cb92). It holds the
+  # index, and would commit under us. Once no git of this job runs, a lock left here is nobody's:
+  # the index is this worktree's own.
+  left=$(job_gits); [ -z "$left" ] || stop_pids $(pid_tree $left)
+  lock=$(git -C "$wt" rev-parse --path-format=absolute --git-path index.lock 2>/dev/null)
+  if [ -n "$lock" ] && [ -e "$lock" ] && [ -z "$(job_gits)" ]; then rm -f "$lock"; fi
+  b=$(git -C "$wt" branch --show-current)
+  if [ -z "$b" ]; then b="fleet/$name-wip"; wip_git checkout -q -b "$b" || return 1; fi
+  wip_git add -A && wip_git commit -q --no-verify -m "wip: $1 (fleet job $name, not gated)" || return 1
   printf '%s' "$b"
 }
+# --no-verify leaves prepare-commit-msg and the post- hooks on; an empty hooks path does not.
+wip_git() { git -C "$wt" -c core.hooksPath=/dev/null "$@" >>"$LOG" 2>&1; }
+holds_wip() { git -C "$repo" log --format=%s "refs/heads/$MAIN..refs/heads/$1" -- | grep -E '^wip: .*\(fleet job .*, not gated\)$' >/dev/null; }
+WIP_WHY="holds a WIP commit, which no hook scanned for secrets; commit that work again with the hooks on (git reset --soft to the commit before it, then git commit)"
 
 # ── the lane ─────────────────────────────────────────────────
 lane() {
@@ -803,7 +841,8 @@ lane() {
   trap '' HUP PIPE
   job=$(basename "$jf" .job); pool=${job%%--*}; name=${job#*--}
   LOG=$LOG_DIR/$job.log
-  trap 'exit 143' TERM; trap 'exit 130' INT
+  # A second signal must not cut lane_end short, so the first one turns them off.
+  trap 'trap "" TERM INT; exit 143' TERM; trap 'trap "" TERM INT; exit 130' INT
   trap lane_end EXIT
   record_lane "$job" "$$" "$pool" "$(field "$jf" repo)"
   repo=$(expand_path "$(field "$jf" repo)"); mode=$(field "$jf" mode); gate=$(field "$jf" gate); mode=${mode:-merge}
@@ -882,9 +921,11 @@ lane() {
     event "STOP: the branch holds no commit beyond $MAIN (see $job.out); worktree kept at $wt$wip"; exit 3
   fi
   if dirty "$wt" --untracked-files=no; then
-    keep_work "left uncommitted after the worker's commits" >/dev/null
+    keep_work "left uncommitted after the worker's commits" >/dev/null \
+      || { KEEP_WT=1; event "STOP: tracked changes left on $br could not be committed (see $job.log); worktree kept at $wt; not gated"; exit 4; }
     event "STOP: tracked changes left on $br, kept as a WIP commit there; not gated"; exit 4
   fi
+  if holds_wip "$br"; then event "STOP: $br $WIP_WHY; not gated"; exit 4; fi
   # One lock per repository from the rebase to the accept: gates start servers on fixed
   # ports, and what was gated is what main becomes.
   lock_take "repo-$(repo_key "$repo")"; HELD="repo-$(repo_key "$repo")"
@@ -977,8 +1018,12 @@ lane_end() {
   trap '' TERM INT
   # A stopped lane stops its worker first, so the work it keeps is the work as it stood.
   if [ -n "${WPID:-}" ] && kill -0 "$WPID" 2>/dev/null; then
-    kill -TERM "$WPID" 2>/dev/null; local i=0
+    # All of it, read while its parents still live: what outlives the worker (a commit's hook)
+    # would write on into a worktree that is about to go.
+    local i=0 under; under=$(pid_tree "$WPID")
+    kill -TERM "$WPID" 2>/dev/null
     while kill -0 "$WPID" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
+    stop_pids $under
   fi
   [ -n "${HELD:-}" ] && lock_drop "$HELD"
   ports_free
@@ -989,7 +1034,13 @@ lane_end() {
     # its build folders' size, the repository's peak if the largest yet; no lock is held here
     peak_note "$repo" "$wt"
     if dirty "$wt"; then
-      local kept; kept=$(keep_work "the lane was stopped") && event "STOP: the lane was stopped; its work is kept as a WIP commit on $kept" || KEEP_WT=1
+      local kept
+      if kept=$(keep_work "the lane was stopped"); then
+        event "STOP: the lane was stopped; its work is kept as a WIP commit on $kept"
+        ! dirty "$wt" || KEEP_WT=1   # something is still not in that commit
+      elif [ -z "${KEEP_WT:-}" ]; then
+        KEEP_WT=1; event "STOP: the lane was stopped and its work could not be committed (see $job.log); worktree kept at $wt"
+      fi
     fi
     take_back_links "$wt"; unlink_refs
     if [ -n "${KEEP_WT:-}" ]; then say "worktree kept at $wt"
@@ -1028,6 +1079,7 @@ regate() {
   if [ "$(git -C "$repo" rev-list --count "refs/heads/$MAIN..refs/heads/$br" --)" = 0 ]; then
     event "STOP $br: the branch holds no commit beyond $MAIN; nothing to gate"; exit 3
   fi
+  if holds_wip "$br"; then event "STOP $br: the branch $WIP_WHY"; exit 3; fi
   # Beside the repository in a group shell, so project recipes reach the shell's Justfile.
   if [ -n "$shell" ]; then wt=$repo--$name; else exclude_line "$repo" /.cache-wt/; wt=$repo/.cache-wt/$name; fi
   trap 'exit 143' TERM; trap 'exit 130' INT

@@ -69,6 +69,10 @@ case "$task" in *HELPER*) ( set -m; "$FL/bin/yes" 300 > /dev/null 2>&1 & h=$!; e
   while [ "$(ps -o comm= -p "$h" 2>/dev/null | sed 's#.*/##')" != yes ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done ) ;; esac
 case "$task" in *BOOT*) echo 11111111-2222-3333-4444-555555555555 >> "$FL/sims"; echo emulator-5556 >> "$FL/emus" ;; esac
 case "$task" in *HANG*) echo half > half-done.txt; echo $$ > "$FL/worker-$name.pid"; while :; do sleep 0.2; done ;; esac
+# Stopped inside git commit (n-32cb92): commit -a holds the index while the hook runs. And an index no git can read.
+case "$task" in *INCOMMIT*) echo half > half-done.txt; git add half-done.txt; echo more >> README.md; git commit -q -a -m "feat: $name"; exit 0 ;; esac
+case "$task" in *BADINDEX*) echo half > half-done.txt; echo junk > "$(git rev-parse --git-path index)"; echo $$ > "$FL/worker-$name.pid"; while :; do sleep 0.2; done ;; esac
+case "$task" in *ONWIP*) git merge -q --ff-only delegate/w-alpha--incommit ;; esac
 # A sibling read the way cargo resolves a path dependency: ../ of the real folder, and of the link.
 case "$task" in *SIBCHECK*) cat ../delta/x/dep.txt > "$FL/sib-logical-$name"; cat "$(pwd -P)/../delta/x/dep.txt" > "$FL/sib-physical-$name"; ls -1 "$(pwd -P)/.." > "$FL/sib-ls-$name" ;; esac
 case "$task" in *COLLIDE*) echo mine > clash.txt; git add clash.txt ;; esac
@@ -369,6 +373,35 @@ kill -TERM "$(sed -n 's/^pid=//p' "$fl/home/run/alpha--stopped")"; wait "$fl_lp"
 check "stopping the lane stops its worker and keeps the work as a WIP commit" \
   "fl_log stopped; ! kill -0 $fl_wp 2>/dev/null && says '^wip: the lane was stopped' git -C '$fr' log -1 --format=%s delegate/w-alpha--stopped && git -C '$fr' cat-file -e delegate/w-alpha--stopped:half-done.txt && [ ! -e '$fl/home/run/alpha--stopped' ]"
 suite_stop "$fl_wp"
+# Stopped inside git commit, twice, while its pre-commit hook hangs (n-32cb92). Every hook here
+# would stop the WIP commit too: pre-commit hangs, prepare-commit-msg fails.
+printf '#!/bin/sh\necho $$ > "%s/hook.pid"\nwhile :; do sleep 0.2; done\n' "$fl" > "$fr/.git/hooks/pre-commit"
+printf '#!/bin/sh\nexit 1\n' > "$fr/.git/hooks/prepare-commit-msg"
+chmod +x "$fr/.git/hooks/pre-commit" "$fr/.git/hooks/prepare-commit-msg"
+flt lane "$(fl_job incommit true "INCOMMIT")" > /dev/null 2>&1 & fl_lp=$!
+fl_until "[ -s '$fl/hook.pid' ]"; fl_wp=$(cat "$fl/hook.pid"); fl_ip=$(sed -n 's/^pid=//p' "$fl/home/run/alpha--incommit")
+kill -TERM "$fl_ip"; sleep 0.5; kill -TERM "$fl_ip" 2>/dev/null; wait "$fl_lp"
+rm -f "$fr/.git/hooks/pre-commit" "$fr/.git/hooks/prepare-commit-msg"
+check "a lane stopped twice inside git commit, its hook hanging, keeps the work as a WIP commit" \
+  "fl_log incommit; says '^wip: the lane was stopped' git -C '$fr' log -1 --format=%s delegate/w-alpha--incommit && git -C '$fr' cat-file -e delegate/w-alpha--incommit:half-done.txt && git -C '$fr' show delegate/w-alpha--incommit:README.md | grep -qx more && fl_has incommit 'kept as a WIP commit on delegate/w-alpha--incommit' && [ ! -e '$fr/.cache-wt/fleet-incommit' ]"
+check "and the hook of that commit does not run on" "[ -n '$fl_wp' ] && ! kill -0 '$fl_wp' 2>/dev/null"
+suite_stop "$fl_wp"
+flt lane "$(fl_job badindex true "BADINDEX")" > /dev/null 2>&1 & fl_lp=$!
+fl_until "[ -s '$fl/worker-badindex.pid' ]"; fl_wp=$(cat "$fl/worker-badindex.pid")
+kill -TERM "$(sed -n 's/^pid=//p' "$fl/home/run/alpha--badindex")"; wait "$fl_lp"
+check "work that cannot be committed stays in its worktree, and the STOP line says where" \
+  "fl_log badindex; [ -f '$fr/.cache-wt/fleet-badindex/half-done.txt' ] && grep -q 'alpha--badindex STOP: the lane was stopped and its work could not be committed .*worktree kept at .*/repo/.cache-wt/fleet-badindex' '$fl/logs/fleet.log'"
+suite_stop "$fl_wp"; git -C "$fr" worktree remove --force "$fr/.cache-wt/fleet-badindex" > /dev/null 2>&1
+# No hook scanned a WIP commit for secrets, so none of the three doors to main takes one.
+fl_wm=$(git -C "$fr" rev-parse main)
+flt regate "$fr" delegate/w-alpha--incommit true > /dev/null 2>&1
+check "regate refuses a branch that holds a WIP commit, and main does not move" \
+  "grep -q 'STOP delegate/w-alpha--incommit: the branch holds a WIP commit' '$fl/logs/fleet.log' && [ \"\$(git -C '$fr' rev-parse main)\" = '$fl_wm' ]"
+flt lane "$(fl_job onwip "touch '$fl/onwip-gate-ran'" "ONWIP")" > /dev/null 2>&1
+check "so does a lane whose worker built on one, before its gate" \
+  "fl_log onwip; fl_has onwip 'STOP: delegate/w-alpha--onwip holds a WIP commit' && [ ! -e '$fl/onwip-gate-ran' ] && [ \"\$(git -C '$fr' rev-parse main)\" = '$fl_wm' ]"
+check "and so does just delegate-accept" \
+  "says \"^refuses: .* holds a fleet lane's WIP commit\" just -f '$root/Justfile' -d '$fr' delegate-accept delegate/w-alpha--incommit && [ \"\$(git -C '$fr' rev-parse main)\" = '$fl_wm' ]"
 
 # Regate: a red gate's branch, gated again with one command.
 flt lane "$(fl_job red "test -e '$fl/quiet'" "plain")" > /dev/null 2>&1

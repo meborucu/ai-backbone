@@ -48,7 +48,9 @@ it waits, do nothing that would spend the quota the workers need.
   choice the person should see) belongs in a `mode=keep` job.
 - **STOP**: read why, in the line and in `<job>.log`. The branch and its work
   are kept: work a worker left uncommitted is a `wip:` commit on its branch,
-  and a lane that could not keep it says where its worktree is. Keep that worktree. Never delete
+  and a lane that could not keep it says where its worktree is. Keep that worktree. No hook
+  scanned a `wip:` commit for secrets, so regate and accept refuse its branch: read it, then
+  commit it again with the hooks on (`git reset --soft` to the commit before it). Never delete
   uncommitted work, and never remove a kept branch before you read it. A red
   gate that looks like load (a timeout, a timing test) is run again on a quiet
   machine with the `just fleet regate` line the STOP names.
