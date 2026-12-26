@@ -11009,11 +11009,12 @@ _sibling-names src:
 # catch one. The kept notes are .git/ai-backbone-notes-outbox, one line each;
 # the batch being sent is moved to a file of its own first, so a line another
 # project appends meanwhile is never deleted with it (measured: a lock cleared
-# as stale let two senders in, and the second's line was lost), and a line
+# as stale let two senders in, and the second's line was lost), and a note
 # cloud already has (a push that landed while its answer was lost) is not sent
-# twice. A push GitHub refuses because this account cannot write to the
-# backbone's repository (a contributor's clone, issue #62) is said once, with
-# the fork path, and marked in .git/ai-backbone-notes-no-access with the origin
+# twice: its id at the head of a line there counts, open or closed since, or the
+# closed note came back as an open one. A push GitHub refuses because this
+# account cannot write to the backbone's repository (a contributor's clone,
+# issue #62) is said once, with the fork path, and marked in .git/ai-backbone-notes-no-access with the origin
 # it was refused by: later sessions leave the box alone instead of saying "not
 # sent" every time, until the mark is removed or origin changes. Quiet when
 # nothing is kept; never fails its caller.
@@ -11079,7 +11080,12 @@ _notes-send src:
       [ -f "$f" ] || printf '# Backlog\n\nWhat the backbone should do next, one line each, from `just backbone-note` in\nany project and from the scheduled runs. Open lines only: a built line is\nremoved, and the CHANGELOG entry is its record. A line carries a date and an\nid (n-XXXXXX), never a project'"'"'s name: the backbone knows no project (spec 024).\n' > "$f"
       [ -z "$(tail -c1 "$f")" ] || echo >> "$f"
       todo="$wt.todo"; : > "$todo"
-      while IFS= read -r l; do [ -n "$l" ] || continue; grep -qFx -- "$l" "$f" || printf '%s\n' "$l" >> "$todo"; done < "$sending"
+      while IFS= read -r l; do
+        [ -n "$l" ] || continue
+        id=$(sed -nE 's/^- \[.\] [^,]*, (n-[0-9a-f]+): .*/\1/p' <<<"$l")
+        [ -n "$id" ] && grep -qE -- "^- \[.\] [^,]*, $id: " "$f" && continue
+        grep -qFx -- "$l" "$f" || printf '%s\n' "$l" >> "$todo"
+      done < "$sending"
       if [ ! -s "$todo" ]; then rm -f "$sending"; echo "sent    $n note(s) to GitHub, on cloud: they were there already, from a push whose answer was lost."; exit 0; fi
       sent=$(grep -c '' "$todo" | tr -d ' '); bad=0
       cat "$todo" >> "$f"
