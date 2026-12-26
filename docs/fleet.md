@@ -227,6 +227,21 @@ too. `just fleet regate` does the same.
    Red: STOP, the branch kept, and the line names `just fleet regate`. Before
    the gate each pinned reference checkout is read; one at another commit
    refuses the gate with a REF-DRIFT line, the branch kept (below).
+   A green regate of a branch with a `wip:` commit gives that commit its job's
+   title before main moves, by an ordinary `git commit` of the same tree: the
+   project's hooks, which the lane skipped, scan the work and the message now, and
+   git signs as it is set to. A title the project refuses for want of a kind is
+   tried once more with `chore: ` before it, as `just save` writes it. The branch's
+   other commits keep their messages. When a hook refuses, or changes the work so
+   that it is no longer what the gate ran on, main and the branch stay as they were
+   and the STOP line says why. Red rewords nothing. The title comes from
+   `jobs/started/` (the `Title:` line, else the first 80 bytes, a letter cut in half
+   left out); a WIP commit of a job not on record there is a STOP before the gate.
+   A regate's rebase leaves merge commits out. One that only joined two sides loses
+   nothing by it. One with work of its own, as a `wip:` commit made inside
+   `git merge` or a conflict solved by hand, is a STOP before the rebase:
+   `STOP <branch>: the merge commit <id> holds work of its own, ...`, and the line
+   says how to make it a plain commit.
 5. Main moves by a fast-forward, and is read back: the lane says ACCEPTED only
    when main holds the gated commit, else STOP. `PUSH=publish` then runs
    `just publish`.

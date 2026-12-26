@@ -42,6 +42,8 @@
 #     under a bash that is reading it;
 #   - a lane takes its own free port for each port variable its project declares, and so
 #     does a regate: never another live lane's, never one something listens on;
+#   - a WIP commit whose regate was green reaches main with its job's title, committed
+#     again with the hooks on, and only as the very tree the gate ran on;
 #   - a running lane holds the machine awake (caffeinate on macOS, systemd-inhibit on Linux);
 #   - the quota governor only holds new starts back: it never stops a running job;
 #   - a hot machine (the system monitor) only holds new starts back, too;
@@ -106,6 +108,11 @@ event() { # a line in this job's log and in fleet.log, which the status page and
 field() { awk -v k="$2" '/^---[[:space:]]*$/ { exit } index($0, k "=") == 1 { print substr($0, length(k) + 2); exit }' "$1"; }
 body() { awk 'f { print } /^---[[:space:]]*$/ { f = 1 }' "$1"; }
 expand_path() { case "$1" in "~") printf '%s' "$HOME" ;; "~/"*) printf '%s/%s' "$HOME" "${1#\~/}" ;; *) printf '%s' "$1" ;; esac; }
+task_title() {  # task file: its Title: line, else how it begins
+  local t; t=$(grep -m1 '^Title:' "$1" | sed 's/^Title: *//'); [ -n "$t" ] || t=$(head -c 80 "$1" | LC_ALL=C tr '\n' ' ' \
+    | LC_ALL=C sed "s/[$(printf '\300-\377')][$(printf '\200-\277')]*\$//")  # a letter the cut may have halved goes: this can be a commit message
+  printf '%s' "$t"
+}
 blank() { [ -z "$(printf '%s' "$1" | tr -d ' \t')" ]; }
 mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0; }
 
@@ -919,7 +926,7 @@ lane() {
   local prep; prep=$(fleet_prepare "$(basename "$repo")" 2>/dev/null || true)
   if [ -n "$prep" ]; then ( cd "$wt" && ports_export && bash -c "$prep" ) > "$LOG_DIR/$job.prep" 2>&1 || say "prepare '$prep' failed (see $job.prep)"; fi
   job_effort "$jf" "$pool"
-  local title; title=$(grep -m1 '^Title:' "$taskf" | sed 's/^Title: *//'); [ -n "$title" ] || title=$(head -c 80 "$taskf" | tr '\n' ' ')
+  local title; title=$(task_title "$taskf")
   event "START ($worker, $mode${EFFORT:+, effort $EFFORT}): $title"
   local before; before=$(git -C "$wt" rev-parse HEAD)
   IGNORED_BEFORE=$(ignored_now "$wt")
@@ -1087,6 +1094,63 @@ lane_end() {
   exit "$rc"
 }
 
+# ── a kept WIP commit, once its gate is green (n-2b32e8) ─────
+wips() {  # rev: the commits beyond main that keep_work wrote, oldest first
+  git -C "$wt" log --reverse --topo-order --format='%H %s' "refs/heads/$MAIN..$1" -- \
+    | grep -E '^[0-9a-f]+ wip: .*\(fleet job .*, not gated\)$' | cut -d' ' -f1
+}
+wip_title() {  # WIP commit: the title of the job it names, the newest one started by the commit's day here
+  local n day f b r t=""
+  n=$(git -C "$wt" log -1 --format=%s "$1" | sed 's/.*(fleet job \(.*\), not gated)$/\1/')
+  day=$(git -C "$wt" log -1 --date=format-local:%Y-%m-%d --format=%ad "$1")
+  for f in "$J"/started/*/*--"$n".task; do
+    b=$(basename "$f" .task)
+    [ -f "$f" ] && [ -f "${f%.task}.job" ] && [ "${b#*--}" = "$n" ] || continue
+    [[ "$(basename "$(dirname "$f")")" > "$day" ]] && continue
+    r=$(expand_path "$(field "${f%.task}.job" repo)"); r=$(cd "$r" 2>/dev/null && pwd -P)
+    [ "$r" = "$repo" ] && t=$(task_title "$f")
+  done
+  printf '%s' "$t"
+}
+# Commits the branch again from its first WIP commit on, each WIP one with its job's title and by
+# an ordinary git commit: keep_work skipped the hooks, so here they read the work and the message,
+# and git signs as it is set to. Built beside the branch, which moves only when all of it went
+# through and each tree is still the one it was. 1 when not, the reason in WHY.
+wip_reword() {  # branch
+  local tip list c
+  WHY="git could not lay its commits again (see $job.log)"
+  tip=$(git -C "$wt" rev-parse "refs/heads/$1"); list=$(wips "$tip")
+  [ -n "$list" ] || return 0
+  c=$(printf '%s\n' "$list" | head -1)
+  git -C "$wt" checkout -q -f --detach "$c^" >> "$LOG" 2>&1 || return 1
+  for c in $(git -C "$wt" rev-list --reverse --topo-order "$c^..$tip"); do
+    case "
+$list
+" in
+      *"
+$c
+"*) wip_commit "$c" "$(wip_title "$c")" || { WHY="a hook of the project, or git, refused the WIP commit under its job's title (see $job.log)"; return 1; }
+        if [ "$(git -C "$wt" rev-parse 'HEAD^{tree}')" != "$(git -C "$wt" rev-parse "$c^{tree}")" ]; then
+          WHY="a hook changed the work of the WIP commit, so it is no longer what the gate ran on"; return 1
+        fi
+        say "REWORDED: the WIP commit $(git -C "$wt" rev-parse --short "$c") is now $(git -C "$wt" log -1 --format='%h %s')" ;;
+      *) git -C "$wt" cherry-pick --allow-empty "$c" >> "$LOG" 2>&1 || return 1 ;;
+    esac
+  done
+  [ "$(git -C "$wt" rev-parse 'HEAD^{tree}')" = "$(git -C "$wt" rev-parse "$tip^{tree}")" ] || return 1
+  git -C "$repo" update-ref "refs/heads/$1" "$(git -C "$wt" rev-parse HEAD)" "$tip" >> "$LOG" 2>&1
+}
+# The title as it is; when the repository refuses it and it names no kind, with "chore: " before
+# it, as just save writes a message without one. Each try starts from the commit's own files: a
+# hook that mends a file and fails must not find it mended the second time.
+wip_commit() {  # WIP commit, title
+  git -C "$wt" read-tree --reset -u "$1" >> "$LOG" 2>&1 || return 1
+  git -C "$wt" commit -q -m "$2" >> "$LOG" 2>&1 < /dev/null && return 0
+  printf '%s' "$2" | grep -qE '^(feat|fix|docs|chore|test|refactor|style|perf|build|ci|revert)(\([^)]*\))?!?: ' && return 1
+  git -C "$wt" read-tree --reset -u "$1" >> "$LOG" 2>&1 || return 1
+  git -C "$wt" commit -q -m "chore: $2" >> "$LOG" 2>&1 < /dev/null
+}
+
 # ── regate ───────────────────────────────────────────────────
 regate() {
   load_conf
@@ -1110,17 +1174,30 @@ regate() {
   # Its own ports, picked again: the lane's went with it, and main's default may be taken.
   ports_take "$repo" "$shell" "$proj" || exit 2
   git -C "$repo" worktree add -q "$wt" "$br" || { wt=""; event "STOP $br: worktree refused"; exit 2; }
+  # A rebase leaves merge commits out. One that only joined two sides loses nothing by it; one with
+  # work of its own (keep_work's inside git merge, a conflict solved by hand) would lose that work.
+  local w own
+  for w in $(git -C "$wt" rev-list --merges "refs/heads/$MAIN..refs/heads/$br" --); do
+    own=$(git -C "$wt" show --format= --remerge-diff --name-only "$w" 2>/dev/null) || own="git cannot tell"
+    [ -z "$own" ] || { event "STOP $br: the merge commit $(git -C "$repo" rev-parse --short "$w") holds work of its own, which the rebase on $MAIN would drop; make it a plain commit (at the tip: git reset --soft HEAD^ && git commit --no-verify -C ORIG_HEAD), then run again"; exit 3; }
+  done
   give_ignored "$repo" "$wt"
   give_refs "$repo" "$wt"
   nm_follow "$wt"
   lock_take "repo-$(repo_key "$repo")"; HELD="repo-$(repo_key "$repo")"
   git -C "$wt" rebase -q "$MAIN" >/dev/null 2>&1 || { git -C "$wt" rebase --abort >/dev/null 2>&1; event "STOP $br: the rebase on $MAIN conflicts"; exit 7; }
+  # Said before the gate, which can take an hour: main would get no title for this commit.
+  for w in $(wips "refs/heads/$br"); do
+    [ -n "$(wip_title "$w")" ] && continue
+    event "STOP $br: no title for its WIP commit $(git -C "$repo" rev-parse --short "$w"): jobs/started holds no such job of this repository; give the commit a message by hand, then run again"; exit 3
+  done
   local prep; prep=$(fleet_prepare "$(basename "$repo")" 2>/dev/null || true)
   if [ -n "$prep" ]; then ( cd "$wt" && ports_export && bash -c "$prep" ) > "$LOG_DIR/$job.prep" 2>&1 || say "prepare '$prep' failed"; fi
   gate_ready "$br" || exit 9
   say "GATE $br on $MAIN $(git -C "$repo" rev-parse --short "refs/heads/$MAIN"): $gate"
   gate_run || { event "STOP $br: gate red (see $job.gate)"; exit 5; }
   if main_busy; then event "STOP $br: $MAIN's checkout has uncommitted changes; run again"; exit 8; fi
+  wip_reword "$br" || { event "STOP $br: the gate was green but $WHY; branch kept, $MAIN not moved"; exit 6; }
   if git -C "$repo" merge-base --is-ancestor "$MAIN" "$br" && move_main "$br"; then
     local sha; sha=$(git -C "$repo" rev-parse --short "refs/heads/$MAIN")
     git -C "$wt" checkout -q --detach; git -C "$repo" branch -D "$br" >/dev/null 2>&1
