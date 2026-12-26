@@ -391,6 +391,21 @@ kill -TERM "$(sed -n 's/^pid=//p' "$fl/home/run/alpha--badindex")"; wait "$fl_lp
 check "work that cannot be committed stays in its worktree, and the STOP line says where" \
   "fl_log badindex; [ -f '$fr/.cache-wt/fleet-badindex/half-done.txt' ] && grep -q 'alpha--badindex STOP: the lane was stopped and its work could not be committed .*worktree kept at .*/repo/.cache-wt/fleet-badindex' '$fl/logs/fleet.log'"
 suite_stop "$fl_wp"; git -C "$fr" worktree remove --force "$fr/.cache-wt/fleet-badindex" > /dev/null 2>&1
+# What a gate leaves is no work: with all committed as it began, a red gate's report made a WIP
+# commit, and the regate put that on main.
+flt lane "$(fl_job litter "echo r > report.xml; echo r >> README.md; test -e '$fl/litter-ok'" "plain")" > /dev/null 2>&1
+check "what a red gate wrote into a committed tree is not kept as a WIP commit, and the worktree goes" \
+  "fl_log litter; fl_has litter 'STOP: gate red on delegate/w-alpha--litter' && ! fl_has litter 'WIP commit' && [ \"\$(git -C '$fr' log -1 --format=%s delegate/w-alpha--litter)\" = 'feat: litter' ] && [ ! -e '$fr/.cache-wt/fleet-litter' ]"
+touch "$fl/litter-ok"; flt regate "$fr" delegate/w-alpha--litter > /dev/null 2>&1
+check "so its regate brings main the work without the gate's report" \
+  "git -C '$fr' cat-file -e main:work-litter.txt && ! git -C '$fr' cat-file -e main:report.xml 2>/dev/null"
+flt lane "$(fl_job midgate "echo r > report.xml; touch '$fl/midgate-on'; sleep 20" "plain")" > /dev/null 2>&1 & fl_lp=$!
+fl_until "[ -e '$fl/midgate-on' ]"; kill -TERM "$(sed -n 's/^pid=//p' "$fl/home/run/alpha--midgate")"; wait "$fl_lp"
+check "a lane stopped at its gate says the work is committed on its branch, and adds no WIP commit" \
+  "fl_log midgate; fl_has midgate 'STOP: the lane was stopped at its gate; its work is committed on delegate/w-alpha--midgate' && [ \"\$(git -C '$fr' log -1 --format=%s delegate/w-alpha--midgate)\" = 'feat: midgate' ] && [ ! -e '$fr/.cache-wt/fleet-midgate' ]"
+flt lane "$(fl_job leftfile false "UNTRACKED")" > /dev/null 2>&1
+check "a file the worker left untracked is still kept as a WIP commit after a red gate" \
+  "fl_log leftfile; git -C '$fr' cat-file -e delegate/w-alpha--leftfile:wip-leftfile.txt"
 
 # Regate: a red gate's branch, gated again with one command.
 flt lane "$(fl_job red "test -e '$fl/quiet'" "plain")" > /dev/null 2>&1

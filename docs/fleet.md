@@ -226,6 +226,10 @@ too. `just fleet regate` does the same.
    started in, their environment or their parent; the simulators and emulators
    the job booted are shut by the last lane to end; the last job on a mobile
    repository runs the devices hook (below); the worktree goes.
+   When everything was committed as the gate began, what lies in the worktree
+   afterwards (a report, a snapshot the gate rewrote) is the gate's: it goes with the
+   worktree and is never kept as a `wip:` commit, which a regate would put on main.
+   A file the worker left untracked was there before, so that tree is still kept.
 
 Before each gate (the lane's, the one after a rebase, regate's) whose environment
 builds through sccache (`RUSTC_WRAPPER`, or `rustc-wrapper` in cargo's config, names

@@ -927,6 +927,7 @@ lane() {
     if git -C "$wt" rebase -q "$MAIN" >/dev/null 2>&1; then say "REBASED on $MAIN before the gate"
     else git -C "$wt" rebase --abort >/dev/null 2>&1; say "the rebase before the gate conflicts; gating the branch as it is"; fi
   fi
+  dirty "$wt" || GATE_ONLY=1   # all is committed: what lies there from here on is the gate's, no work to keep
   gate_ready "$br" || { record_gate "$br"; exit 9; }
   say "GATE on $br: $gate"
   if ! gate_run; then
@@ -1027,7 +1028,9 @@ lane_end() {
   if [ -n "${wt:-}" ] && [ -d "$wt" ]; then
     # its build folders' size, the repository's peak if the largest yet; no lock is held here
     peak_note "$repo" "$wt"
-    if dirty "$wt"; then
+    if [ -n "${GATE_ONLY:-}" ]; then
+      case "$rc" in 130|143) git -C "$repo" show-ref --verify --quiet "refs/heads/$br" && event "STOP: the lane was stopped at its gate; its work is committed on $br" ;; esac
+    elif dirty "$wt"; then
       local kept
       if kept=$(keep_work "the lane was stopped"); then
         event "STOP: the lane was stopped; its work is kept as a WIP commit on $kept"
