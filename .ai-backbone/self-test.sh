@@ -844,6 +844,8 @@ check "the walkthrough sends an edit of the brief to a copy no update overwrites
 # now no tracked file said so. The header ends where the script begins (set -u).
 sed -n '1,/^set -u/p' .ai-backbone/setup.sh > "$tmp/setup-header"
 check "setup.sh's header and the walkthrough say where just comes from on Linux" "grep -q 'rust-just' '$tmp/setup-header' && grep -q 'pypi:' '$tmp/setup-header' && grep -q 'rust-just' '$root/docs/01-getting-started.md'"
+# The repository moved to yerly-tech; GitHub only redirects the old address.
+check "core.just clones and links the backbone at yerly-tech" "! grep -q 'github\.com/yerlytech/' '$root/.ai-backbone/core.just'"
 # Two limits were accepted on purpose and a close reading kept finding them as
 # bugs: Turkish typed in plain ASCII passes the commit-message check, and the
 # scanner lets Amazon's documented EXAMPLE key through. Each is written where the
