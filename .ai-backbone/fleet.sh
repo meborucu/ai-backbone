@@ -107,7 +107,8 @@ field() { awk -v k="$2" '/^---[[:space:]]*$/ { exit } index($0, k "=") == 1 { pr
 body() { awk 'f { print } /^---[[:space:]]*$/ { f = 1 }' "$1"; }
 expand_path() { case "$1" in "~") printf '%s' "$HOME" ;; "~/"*) printf '%s/%s' "$HOME" "${1#\~/}" ;; *) printf '%s' "$1" ;; esac; }
 task_title() {  # task file: its Title: line, else how it begins
-  local t; t=$(grep -m1 '^Title:' "$1" | sed 's/^Title: *//'); [ -n "$t" ] || t=$(head -c 80 "$1" | tr '\n' ' ')
+  local t; t=$(grep -m1 '^Title:' "$1" | sed 's/^Title: *//'); [ -n "$t" ] || t=$(head -c 80 "$1" | LC_ALL=C tr '\n' ' ' \
+    | LC_ALL=C sed "s/[$(printf '\300-\377')][$(printf '\200-\277')]*\$//")  # a letter the cut may have halved goes: this can be a commit message
   printf '%s' "$t"
 }
 blank() { [ -z "$(printf '%s' "$1" | tr -d ' \t')" ]; }
@@ -1099,13 +1100,19 @@ regate() {
   # Its own ports, picked again: the lane's went with it, and main's default may be taken.
   ports_take "$repo" "$shell" "$proj" || exit 2
   git -C "$repo" worktree add -q "$wt" "$br" || { wt=""; event "STOP $br: worktree refused"; exit 2; }
+  # A rebase leaves merge commits out. One that only joined two sides loses nothing by it; one with
+  # work of its own (keep_work's inside git merge, a conflict solved by hand) would lose that work.
+  local w own
+  for w in $(git -C "$wt" rev-list --merges "refs/heads/$MAIN..refs/heads/$br" --); do
+    own=$(git -C "$wt" show --format= --remerge-diff --name-only "$w" 2>/dev/null) || own="git cannot tell"
+    [ -z "$own" ] || { event "STOP $br: the merge commit $(git -C "$repo" rev-parse --short "$w") holds work of its own, which the rebase on $MAIN would drop; make it a plain commit (at the tip: git reset --soft HEAD^ && git commit --no-verify -C ORIG_HEAD), then run again"; exit 3; }
+  done
   give_ignored "$repo" "$wt"
   give_refs "$repo" "$wt"
   nm_follow "$wt"
   lock_take "repo-$(repo_key "$repo")"; HELD="repo-$(repo_key "$repo")"
   git -C "$wt" rebase -q "$MAIN" >/dev/null 2>&1 || { git -C "$wt" rebase --abort >/dev/null 2>&1; event "STOP $br: the rebase on $MAIN conflicts"; exit 7; }
   # Said before the gate, which can take an hour: main would get no title for this commit.
-  local w
   for w in $(wips "refs/heads/$br"); do
     [ -n "$(wip_title "$w")" ] && continue
     event "STOP $br: no title for its WIP commit $(git -C "$repo" rev-parse --short "$w"): jobs/started holds no such job of this repository; give the commit a message by hand, then run again"; exit 3
