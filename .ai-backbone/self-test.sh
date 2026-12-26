@@ -6824,6 +6824,24 @@ check "the preamble claude receives says never begin a command with a variable a
   "grep -Fq 'Never begin a command with a variable assignment; put multi-step logic in a recipe or a test file.' \"\$dprompt\""
 check "the preamble claude receives says a worker closes what it opens" \
   "grep -Fq 'A worker closes what it opens: a test or recipe that boots a simulator, emulator, browser or app shuts it on exit (a trap) unless it was already running, and a CPU-load helper (yes, stress) is stopped by its PID in the same command.' \"\$dprompt\""
+# n-28b52e: a project whose pre-commit config runs the no-credit-trailers hook
+# has its worker told so. A hook that is commented out is no rule, and the
+# brief is then the same text without that line (only the clock may differ).
+d_credit="Commit messages here carry no credit line: no Co-Authored-By, no Signed-off-by, no 'Generated with'."
+d_credit_run() {
+  d_new "$1"
+  printf 'repos:\n  - repo: local\n    hooks:\n%s      - id: no-credit-trailers\n%s        entry: just _trailer-check\n' "$2" "$2" > "$dproj/.pre-commit-config.yaml"
+  git -C "$dproj" add .pre-commit-config.yaml
+  git -C "$dproj" commit -qm "chore: hooks"
+  d_run ok claude "" delegate "add a line"
+  sed 's/^Time: started [0-9:]*/Time: started/' "$dprompt" > "$tmp/delegate-$1.brief"
+}
+d_credit_run creditrule ""
+check "in a project whose hook refuses credit lines, the brief says to leave them out, once (n-28b52e)" \
+  "[ \$d_rc -eq 0 ] && [ \"\$(grep -cFx \"\$d_credit\" '$tmp/delegate-creditrule.brief')\" = 1 ]"
+d_credit_run creditnone "# "
+check "in a project without that rule the brief has no such line and is otherwise the same" \
+  "[ \$d_rc -eq 0 ] && grep -q 'Read AGENTS.md' '$tmp/delegate-creditnone.brief' && ! grep -qi 'credit line' '$tmp/delegate-creditnone.brief' && grep -vFx \"\$d_credit\" '$tmp/delegate-creditrule.brief' | cmp -s - '$tmp/delegate-creditnone.brief'"
 d_new running
 env -u WORKER HOME="$dhome" PATH="$dbin:$PATH" FAKE_WORKER_PROMPT="$dprompt" FAKE_WORKER_MODE=slow FAKE_WORKER_GO="$dgo" \
   WORKER=grok just -f "$root/Justfile" -d "$dproj" delegate "wait here" > "$tmp/delegate-bg.out" 2>&1 &
