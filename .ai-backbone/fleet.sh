@@ -835,7 +835,7 @@ swallowed() {  # worktree
     git -C "$1" ls-files; printf '//\n%s\n//\n' "$IGNORED_BEFORE"
     { printf '//\n%s\n//\n' "$IGNORED_BEFORE"; ignored_now "$1"; } | ignored_new any | while IFS= read -r e; do
       case "$e" in */) ( cd "$1" && find "./$e" -type f 2>/dev/null ) | sed 's#^\./##; s#//*#/#g' ;; *) printf '%s\n' "$e" ;; esac
-    done
+    done | sort -u   # git lists a new folder and the ignored one in it: pkg/ and pkg/files/
   } | ignored_new source | while IFS= read -r p; do
     case "$p" in */*) dir=${p%/*} ;; *) continue ;; esac
     if [ "$dir" != "$last" ]; then
@@ -847,6 +847,11 @@ swallowed() {  # worktree
     fi
     [ -z "$why" ] || printf '%s (%s)\n' "$p" "$why"
   done
+}
+swallowed_stop() {  # worktree, what follows from it: the STOP line for such files, their worktree kept; fails when there are none
+  local lost; lost=$(swallowed "$1"); [ -n "$lost" ] || return 1
+  KEEP_WT=1
+  event "STOP: git ignores $(printf '%s\n' "$lost" | grep -c .) source file(s) the worker wrote, so $2: $(printf '%s\n' "$lost" | head -3 | paste -sd ' ' -); not gated, worktree kept at $1: narrow the rule or git add -f there, commit, and remove the worktree before a regate"
 }
 folder_rule() {  # worktree, folder in it: "<.gitignore>:<line>:<pattern>" when a tracked .gitignore ignores it by a bare name
   local rule from pat
@@ -950,11 +955,8 @@ lane() {
     keep_work "left uncommitted after the worker's commits" >/dev/null
     event "STOP: tracked changes left on $br, kept as a WIP commit there; not gated"; exit 4
   fi
-  local lost; lost=$(swallowed "$wt")
-  if [ -n "$lost" ]; then
-    KEEP_WT=1; record_gate "$br"
-    event "STOP: git ignores $(printf '%s\n' "$lost" | grep -c .) source file(s) the worker wrote, so $br lacks what the gate would find: $(printf '%s\n' "$lost" | head -3 | paste -sd ' ' -); not gated, worktree kept at $wt: narrow the rule or git add -f there, and commit"; exit 4
-  fi
+  if swallowed_stop "$wt" "$br lacks what the gate would find"; then record_gate "$br"; exit 4; fi
+  unset IGNORED_BEFORE   # checked: what is new there from here on is the gate's
   # One lock per repository from the rebase to the accept: gates start servers on fixed
   # ports, and what was gated is what main becomes.
   lock_take "repo-$(repo_key "$repo")"; HELD="repo-$(repo_key "$repo")"
@@ -1061,6 +1063,8 @@ lane_end() {
     if dirty "$wt"; then
       local kept; kept=$(keep_work "the lane was stopped") && event "STOP: the lane was stopped; its work is kept as a WIP commit on $kept" || KEEP_WT=1
     fi
+    # A lane that ends before its check for ignored source files: a WIP commit lacks them too.
+    if [ -n "${IGNORED_BEFORE+x}" ] && [ -z "${KEEP_WT:-}" ]; then swallowed_stop "$wt" "no commit holds them"; fi
     take_back_links "$wt"; unlink_refs
     if [ -n "${KEEP_WT:-}" ]; then say "worktree kept at $wt"
     else git -C "$repo" worktree remove --force "$wt" >/dev/null 2>&1; fi

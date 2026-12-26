@@ -211,8 +211,11 @@ too. `just fleet regate` does the same.
      rule such as `files/` in a tracked `.gitignore` also matched a folder of
      new code, so the commit lacks it while the gate would find it in the
      worktree. The line names the first three files, each with its rule. Narrow
-     the rule (`/files/`) or `git add -f` the file, commit, remove the worktree,
-     then `just fleet regate`. What was ignored there before the worker started,
+     the rule (`/files/`) or `git add -f` the file, commit, remove the worktree
+     (while it stands regate is refused its own), then `just fleet regate`. A
+     lane that ends before this check, stopped or with no commit, looks too: its
+     `wip:` commit lacks such a file as well, so the line comes after the one
+     for its end and the worktree stays. What was ignored there before the worker started,
      build output, dependency and cache folders, scratch folders and a file
      ignored by its own name (`.env`) stop nothing; `swallowed` in
      `.ai-backbone/fleet.sh` holds the whole rule, and a file it is unsure of

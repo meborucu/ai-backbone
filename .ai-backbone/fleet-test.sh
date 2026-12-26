@@ -81,6 +81,7 @@ case "$task" in *RESETMAIN*) git reset -q --hard main ;; esac
 case "$task" in *UNTRACKED*) echo wip > "wip-$name.txt" ;; esac
 # Files git ignores (n-f7263e): a source file under the bare rule files/, and what a build leaves.
 case "$task" in *SWALLOW*) mkdir -p src/files; echo "canary-$name" > src/files/parser.py ;; esac
+case "$task" in *NEWPKG*) mkdir -p pkg/files; echo x > pkg/files/parser.py ;; esac
 case "$task" in *OUTPUTS*)
   mkdir -p target/debug node_modules/dep src/__pycache__ files/env/pkg src/lib
   echo x > target/debug/gen.rs; echo x > node_modules/dep/index.js; echo x > src/__pycache__/m.py; echo x > .env
@@ -432,6 +433,15 @@ fi_f="$fl/home/jobs/started/$(date +%F)/alpha--prepared.job"
 printf 'repo=%s\ngate=%s\n---\n%s\n' "$fi" "ls src/files/old.py" "plain" > "$fi_f"
 env FLEET_HOME="$fl/home" FLEET_CONF="$fl/prep.conf" FLEET_DELEGATE="$fl/delegate" FL="$fl" PATH="$fl/devbin:$PATH" bash "$fleet_sh" lane "$fi_f" > /dev/null 2>&1
 check "nor does an ignored source file that was there before the worker started" "fl_log prepared; fl_has prepared 'ACCEPTED -> main'"
+fi_lane newpkg "true" "NEWPKG"
+check "one such file in a new folder counts as one, and the STOP line says to remove the worktree before a regate" \
+  "fl_log newpkg; fl_has newpkg 'STOP: git ignores 1 source file(s) .*: pkg/files/parser.py (.gitignore:1:files/); .*remove the worktree before a regate'"
+git -C "$fi" worktree remove --force "$fi/.cache-wt/fleet-newpkg" > /dev/null 2>&1
+# A lane that ends before that check: its WIP commit lacks the file as well, so the worktree stays.
+fi_lane early "true" "NEWPKG UNTRACKED NOCOMMIT"
+check "a lane whose worker did not commit keeps the worktree when git ignores a source file the worker wrote, and says so" \
+  "fl_log early; fl_has early 'kept as a WIP commit' && fl_has early 'STOP: git ignores 1 source file(s) the worker wrote, so no commit holds them: pkg/files/parser.py' && [ -f '$fi/.cache-wt/fleet-early/pkg/files/parser.py' ]"
+git -C "$fi" worktree remove --force "$fi/.cache-wt/fleet-early" > /dev/null 2>&1
 git -C "$fr" branch fl-even main
 check "regate of a branch equal to main is refused with the no-commit STOP, and the gate never runs" \
   "! flt regate '$fr' fl-even \"touch '$fl/even-gate-ran'\" > /dev/null 2>&1 && grep -q 'STOP fl-even: the branch holds no commit beyond main' '$fl/logs/fleet.log' && [ ! -e '$fl/even-gate-ran' ] && ! grep -q 'ACCEPTED fl-even' '$fl/logs/fleet.log' && git -C '$fr' show-ref --verify --quiet refs/heads/fl-even"
