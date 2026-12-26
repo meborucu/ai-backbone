@@ -167,7 +167,7 @@ too. `just fleet regate` does the same.
    machine's build cap) and the job's effort as `DELEGATE_EFFORT` (below).
 3. No commit: STOP. Work left uncommitted, by a worker that stopped or was
    killed, or a lane that was stopped: kept as a `wip:` commit on the job's
-   branch, never removed with the worktree. Two more refusals come before any
+   branch, never removed with the worktree. Three more refusals come before any
    rebase or gate, each one STOP line that keeps the worktree for the desk:
    - `STOP: the worker named commit <id>, which this repository does not hold`:
      the worker's output (`<job>.out`) names a commit, as `commit <hex>` or
@@ -178,6 +178,16 @@ too. `just fleet regate` does the same.
      <main>..<branch>` is 0, as when main moved during the run and the worker
      ended on a new branch at it, or moved its own branch onto it. A dirty tree
      is kept as a `wip:` commit on that branch first, and the line says so.
+   - `STOP: git ignores <n> source file(s) the worker wrote, ...`: a bare folder
+     rule such as `files/` in a tracked `.gitignore` also matched a folder of
+     new code, so the commit lacks it while the gate would find it in the
+     worktree. The line names the first three files, each with its rule. Narrow
+     the rule (`/files/`) or `git add -f` the file, commit, remove the worktree,
+     then `just fleet regate`. What was ignored there before the worker started,
+     build output, dependency and cache folders, scratch folders and a file
+     ignored by its own name (`.env`) stop nothing; `swallowed` in
+     `.ai-backbone/fleet.sh` holds the whole rule, and a file it is unsure of
+     passes.
 
    `just fleet regate` refuses such a branch too, before its worktree:
    `STOP <branch>: the branch holds no commit beyond <main>; nothing to gate`.
@@ -593,6 +603,9 @@ Each has a check in `.ai-backbone/fleet-test.sh`:
 - A reference checkout pinned by commit is checked before the gate: google/A2UI,
   pinned at 36725ee, had drifted to 496df0e in `target/refs`, and conformance
   ran against the wrong upstream and went red on main (2026-11-27).
+- A source file git ignores stops the lane before its gate: one under a folder a
+  bare `files/` rule matched was in no commit, and the gate passed because it
+  still sat in the worktree (2026-12-22).
 - A lane says ACCEPTED only after main really holds the gated branch.
 - A lane writes its log file first; a terminal that is gone costs it nothing.
 - A wait reads a process id from a file. `pgrep -f <script>` run from a wrapper
