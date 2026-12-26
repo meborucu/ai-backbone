@@ -43,7 +43,7 @@ export AI_BACKBONE_NO_SETTINGS=1
 # export survives the -u by being re-added, and the check then drives the
 # fixture with a value it never chose — measured: an ambient DELEGATE_WAIT=1
 # made the disk-floor fixture wait forever instead of refusing (2026-11-23).
-unset WORKER WORKER_BIN WORKER_LADDER DELEGATE_BASE DELEGATE_IDLE DELEGATE_TIMEOUT DELEGATE_YES DELEGATE_WAIT DELEGATE_DISK_FLOOR_GB DELEGATE_BUILD_CAP KIMI_CODE_HOME KIMI_CODE_TRUST_WORKSPACE KIMI_CODE_DANGEROUS_COMMAND_GUARD DELEGATE_MODEL DELEGATE_MCP OPENCODE_CONFIG OPENCODE_CONFIG_PROJECT_DISABLE FAKE_OPENCODE_STATUS FAKE_WORKER_TARGET FAKE_DF_KB FAKE_DF_KB_NEXT FAKE_DF_COUNT
+unset WORKER WORKER_BIN WORKER_LADDER DELEGATE_BASE DELEGATE_IDLE DELEGATE_TIMEOUT DELEGATE_YES DELEGATE_WAIT DELEGATE_DISK_FLOOR_GB DELEGATE_BUILD_CAP DELEGATE_BUILD_IDLE_MINUTES KIMI_CODE_HOME KIMI_CODE_TRUST_WORKSPACE KIMI_CODE_DANGEROUS_COMMAND_GUARD DELEGATE_MODEL DELEGATE_MCP OPENCODE_CONFIG OPENCODE_CONFIG_PROJECT_DISABLE FAKE_OPENCODE_STATUS FAKE_WORKER_TARGET FAKE_DF_KB FAKE_DF_KB_NEXT FAKE_DF_COUNT
 # A worker started by a group shell inherits these; the suite builds its own shells and forks (n-desk 24.11).
 unset AI_BACKBONE_GROUP_NAME AI_BACKBONE_GROUP_ROOT AI_BACKBONE_GROUP_PY AI_BACKBONE_GROUP_ACCEPT AI_BACKBONE_FORK_NAME AI_BACKBONE_FORK_WORKER
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
@@ -858,6 +858,8 @@ check "the walkthrough sends an edit of the brief to a copy no update overwrites
 # now no tracked file said so. The header ends where the script begins (set -u).
 sed -n '1,/^set -u/p' .ai-backbone/setup.sh > "$tmp/setup-header"
 check "setup.sh's header and the walkthrough say where just comes from on Linux" "grep -q 'rust-just' '$tmp/setup-header' && grep -q 'pypi:' '$tmp/setup-header' && grep -q 'rust-just' '$root/docs/01-getting-started.md'"
+# The repository moved to yerly-tech; GitHub only redirects the old address.
+check "core.just clones and links the backbone at yerly-tech" "! grep -q 'github\.com/yerlytech/' '$root/.ai-backbone/core.just'"
 # Two limits were accepted on purpose and a close reading kept finding them as
 # bugs: Turkish typed in plain ASCII passes the commit-message check, and the
 # scanner lets Amazon's documented EXAMPLE key through. Each is written where the
@@ -4613,6 +4615,12 @@ check "a project name in Turkish capitals is found in small letters, and the oth
 mkdir -p "$pn/work/beta-co/.ai-backbone" && : > "$pn/work/beta-co/.ai-backbone/core.just"
 check "two projects of one name: refused, naming each by its folder" "! pnote Beta-Co z && says 'just project-note work/beta-co' pnote Beta-Co z && says 'just project-note beta-co ' pnote Beta-Co z"
 check "and the folder names the one meant" "pnote beta-co w && grep -q ', from alpha: w\$' '$inbox'"
+# A project's AGENTS.md is its own and may have no brain_lang row: the grep that
+# finds nothing ended backbone-note after the note, before the project's record.
+cp "$pn/alpha/AGENTS.md" "$tmp/pn-agents.md"
+perl -ni -e 'print unless /^\| *brain_lang *\|/' "$pn/alpha/AGENTS.md"
+check "backbone-note from a project with no brain_lang row finishes, and keeps the record in English" "( cd '$pn/alpha' && env AI_BACKBONE='$pn/ai-backbone' just backbone-note 'core.just: no language row' ) && grep -q '^# Notes left for the backbone' '$pn/alpha/brain/notes-to-backbone.md' && grep -q ': core.just: no language row$' '$pn/alpha/brain/notes-to-backbone.md'"
+cp "$tmp/pn-agents.md" "$pn/alpha/AGENTS.md"
 # The backbone folder itself is reachable by its name, into its own brain/,
 # never its public backlog (spec 026).
 git -C "$pn/ai-backbone" init -q; printf 'brain/\n' > "$pn/ai-backbone/.gitignore"
@@ -4694,6 +4702,9 @@ check "a probe that fails for another reason is a FAIL, not a skip" \
   "BW_RESTRICT=1 BW_PROBE_OK=0 BW_ERR='$bw_other' says '^FAIL: bubblewrap starts a sandbox' bw_skip && ! BW_RESTRICT=1 BW_PROBE_OK=0 BW_ERR='$bw_other' says '^  skipped' bw_skip"
 check "a failed probe with the restriction off is a FAIL without naming AppArmor" \
   "BW_RESTRICT=0 BW_PROBE_OK=0 BW_ERR='$bw_denied' says '^FAIL: bubblewrap starts a sandbox' bw_skip && ! BW_RESTRICT=0 BW_PROBE_OK=0 BW_ERR='$bw_denied' says 'AppArmor' bw_skip"
+# BW_ERR empty: the stand-in prints one blank line and fails.
+check "a probe that fails and says nothing still gets a warning" \
+  "BW_RESTRICT=0 BW_PROBE_OK=0 BW_ERR= says '^  warn  bubblewrap could not start a sandbox .*no error text' bw_doctor"
 fi
 if lane_wants doctorwin; then
 section "doctor and setup.sh in Git Bash on Windows (spec 055)"
@@ -7555,8 +7566,8 @@ check "a fix round that moves the default branch is still a breach" \
 # the old timer killed the worker, so this line was not the breach. The
 # locale is exported only in a subshell, so the checks after this one keep
 # the caller's mark. Skip where the locale is absent.
-locale -a > "$tmp/locales.txt" 2>/dev/null || true
-if grep -qx 'tr_TR.UTF-8' "$tmp/locales.txt"; then
+# macOS lists it as tr_TR.UTF-8, Linux as tr_TR.utf8.
+if grep -qiE '^tr_TR\.utf-?8$' <<< "$(locale -a 2>/dev/null)"; then
   d_new fixmovelocale
   d_run ok grok "" delegate "add a line"
   dbr=$(git -C "$dproj" symbolic-ref --short HEAD)
@@ -8733,7 +8744,11 @@ case "${1:-}" in build|test) ;; *) exit 0 ;; esac
 out=${SL_OUT:-$PWD/target}; mkdir -p "$out/active"
 : > "$out/active/$$"
 ls "$out/active" | wc -l | tr -d ' ' >> "$out/counts"
-sleep "${SL_SECONDS:-1}"
+case "${SL_WORK:-}" in
+  spin) while [ "$SECONDS" -lt "$SL_SECONDS" ]; do :; done ;;
+  children) while [ "$SECONDS" -lt "$SL_SECONDS" ]; do sleep 0.3; done ;;
+  *) sleep "${SL_SECONDS:-1}" ;;
+esac
 rm -f "$out/active/$$"
 SLEOF
 # The task's word says what the worker does: IDLE thinks until told, BUILD builds.
@@ -8764,7 +8779,7 @@ sl_new() {
 }
 # sl_job <project> <worker> <task>: one delegated job, its output in <project>.out.
 sl_job() { sl_env DELEGATE_SANDBOX=off WORKER="$2" just -f "$root/Justfile" -d "$sl_home/$1" delegate "$3" > "$sl/$1.out" 2>&1; }
-sl_until() { local i=0; until eval "$1"; do i=$((i + 1)); [ "$i" -lt 200 ] || return 1; sleep 0.1; done; }
+sl_until() { local i=0; until eval "$1"; do i=$((i + 1)); [ "$i" -lt "${2:-200}" ] || return 1; sleep 0.1; done; }  # condition, tenths of a second
 sl_tree() { local c; for c in $(ps -A -o pid=,ppid= | awk -v p="$1" '$2 == p { print $1 }'); do sl_tree "$c"; done; printf '%s\n' "$1"; }
 sl_max() { sort -n "$sl/counts" 2>/dev/null | tail -1; }
 
@@ -8803,6 +8818,50 @@ rm -f "$sl"/active/*
 printf '#!/bin/sh\nexit 7\n' > "$sl/seven"; chmod +x "$sl/seven"; mkdir -p "$sl/sevenbin"; mv "$sl/seven" "$sl/sevenbin/cargo"
 sl_env PATH="$sl_shim:$sl/sevenbin:$PATH" cargo build; sl_rc=$?
 check "the build's exit code comes through" "[ $sl_rc -eq 7 ]"
+
+# A hung holder is named to the one waiting (n-23b997): 0.1 minutes stands for the 15.
+if ps -A -ww -o pid= -o ppid= -o time= -o args= > /dev/null 2>&1; then
+  # sl_hung <out>: how many lines call a holder hung.
+  sl_hung() { grep -c 'may be held by a hung build' "$1"; }
+  mkdir -p "$sl/hung dir" "$sl/whole dir"; sl_hdir=$(cd "$sl/hung dir" && pwd -P); sl_wdir=$(cd "$sl/whole dir" && pwd -P)
+  rm -f "$sl/counts" "$sl"/active/*
+  ( cd "$sl/hung dir" && SL_SECONDS=120 sl_cargo cargo test ) > "$sl/hung.out" 2>&1 & sl_held=$!
+  sl_until '[ -s "$sl/counts" ]'; sl_pid=$(ls "$sl/active")
+  SL_SECONDS=0 sl_cargo env DELEGATE_BUILD_IDLE_MINUTES=0.1 cargo test > "$sl/names.out" 2>&1 & sl_waits=$!
+  SL_SECONDS=0 sl_cargo env DELEGATE_BUILD_IDLE_MINUTES=0 cargo test > "$sl/off.out" 2>&1 & sl_off=$!
+  sl_until '[ "$(sl_hung "$sl/names.out")" -gt 0 ]' 900; sleep 8
+  out=$(cat "$sl/names.out" "$sl/off.out")
+  check "a holder that uses no CPU is named to the one waiting, with its pid and folder" "grep -qF \"build slot 1 may be held by a hung build: pid $sl_pid in $sl_hdir, no CPU used for 6 s.\" '$sl/names.out'"
+  check "once, not at every look, and it is not stopped" "[ \"\$(sl_hung '$sl/names.out')\" = 1 ] && kill -0 $sl_pid && kill -0 $sl_waits"
+  check "DELEGATE_BUILD_IDLE_MINUTES=0 turns that off" "[ -s '$sl/off.out' ] && [ \"\$(sl_hung '$sl/off.out')\" = 0 ]"
+  kill -KILL $(sl_tree "$sl_held") 2>/dev/null; wait "$sl_held" 2>/dev/null; suite_wait "$sl_waits"; suite_wait "$sl_off"
+  for n in spin children; do
+    rm -f "$sl/counts" "$sl"/active/*
+    SL_WORK=$n SL_SECONDS=15 sl_cargo cargo test > "$sl/held.out" 2>&1 & sl_held=$!
+    sl_until '[ -s "$sl/counts" ]'
+    SL_SECONDS=0 sl_cargo env DELEGATE_BUILD_IDLE_MINUTES=0.1 cargo test > "$sl/$n.out" 2>&1; suite_wait "$sl_held"
+  done
+  out=$(cat "$sl/spin.out" "$sl/children.out")
+  check "a holder whose child computes is not called hung" "grep -q '^waiting for a build slot' '$sl/spin.out' && [ \"\$(sl_hung '$sl/spin.out')\" = 0 ]"
+  check "nor one that keeps starting new children" "grep -q '^waiting for a build slot' '$sl/children.out' && [ \"\$(sl_hung '$sl/children.out')\" = 0 ]"
+  # Quiet builds of 3 s one after another: the last waits past the limit, behind several.
+  rm -f "$sl/counts" "$sl"/active/*; sl_pids=""
+  for n in 1 2 3 4; do SL_SECONDS=3 sl_cargo env DELEGATE_BUILD_IDLE_MINUTES=0.1 cargo test > "$sl/turn$n.out" 2>&1 & sl_pids="$sl_pids $!"; done
+  for n in $sl_pids; do suite_wait "$n"; done
+  out=$(cat "$sl"/turn?.out)
+  check "nor holders that end one after another" "[ \"\$(wc -l < '$sl/counts' | tr -d ' ')\" = 4 ] && ! grep -q 'hung build' '$sl'/turn?.out"
+  # A slot held for a whole job (_build-slot hold): the job's own pid is named.
+  rm -f "$sl/counts" "$sl"/active/*
+  ( cd "$sl/whole dir" && exec sleep 120 ) & sl_held=$!
+  sl_env DELEGATE_BUILD_CAP=1 just -f "$root/Justfile" _build-slot hold "$sl_held"
+  SL_SECONDS=0 sl_cargo env DELEGATE_BUILD_IDLE_MINUTES=0.1 cargo test > "$sl/names.out" 2>&1 & sl_waits=$!
+  sl_until '[ "$(sl_hung "$sl/names.out")" -gt 0 ]' 900
+  out=$(cat "$sl/names.out")
+  check "a job that holds a slot from start to end is named the same way" "grep -qF \"pid $sl_held in $sl_wdir, no CPU\" '$sl/names.out'"
+  kill "$sl_held"; wait "$sl_held" 2>/dev/null; suite_wait "$sl_waits"
+else
+  echo "  skipped: this ps cannot list every process with its CPU time, so a hung holder is not named here"
+fi
 
 # A worker whose shell puts another cargo first is out of the slots' reach, so
 # its job holds a slot from start to end, and the cap still holds.
@@ -9991,9 +10050,15 @@ fi
 if lane_wants browser; then
 section "console window (spec 045)"
 # The fixture is local and headless only here; a machine without Chromium gets one clear skip.
-check "console window commands, profile safety, reuse, screenshots and close" \
-  "node '$root/.ai-backbone/fixtures/browser-test.mjs'"
-grep '^SKIP console window:' "$tmp/check.out" || true
+# So does one without node, except on CI: nothing else there would notice a
+# runner that lost it.
+if [ -z "${CI:-}" ] && ! command -v node >/dev/null 2>&1; then
+  echo "  skipped: node is not on PATH, so the console window was not driven"
+else
+  check "console window commands, profile safety, reuse, screenshots and close" \
+    "node '$root/.ai-backbone/fixtures/browser-test.mjs'"
+  grep '^SKIP console window:' "$tmp/check.out" || true
+fi
 check "doctor names missing Chromium and its one pinned install command" \
   "says 'Chromium \(Playwright\) missing -> npx --yes playwright-core@1.66.1 install chromium' env PLAYWRIGHT_BROWSERS_PATH='$tmp/no-browser' just -f '$root/Justfile' doctor"
 
@@ -10367,8 +10432,13 @@ if [ -n "$real_audit" ]; then
 else
   : > "$tmp/audit-real-doc.out"; : > "$tmp/audit-real-session.out"
 fi
-check "real cargo-audit reads a Cargo.lock for doctor and session with the audit subcommand" \
-  "[ -n \"\$real_audit\" ] && grep -q 'RUSTSEC-2099-0001' '$tmp/audit-real-doc.out' && grep -q 'RUSTSEC-2099-0001' '$tmp/audit-real-session.out' && ! grep -qE 'could not be read: cargo-audit|cargo-audit gave no answer|unexpected argument --json' '$tmp/audit-real-doc.out' && ! grep -qE 'could not be read: cargo-audit|cargo-audit gave no answer|unexpected argument --json' '$tmp/audit-real-session.out'"
+# CI installs cargo-audit, so there a missing one stays a FAIL.
+if [ -z "$real_audit" ] && [ -z "${CI:-}" ]; then
+  echo "  skipped: cargo-audit is not installed, so no Cargo.lock was read with the real one"
+else
+  check "real cargo-audit reads a Cargo.lock for doctor and session with the audit subcommand" \
+    "[ -n \"\$real_audit\" ] && grep -q 'RUSTSEC-2099-0001' '$tmp/audit-real-doc.out' && grep -q 'RUSTSEC-2099-0001' '$tmp/audit-real-session.out' && ! grep -qE 'could not be read: cargo-audit|cargo-audit gave no answer|unexpected argument --json' '$tmp/audit-real-doc.out' && ! grep -qE 'could not be read: cargo-audit|cargo-audit gave no answer|unexpected argument --json' '$tmp/audit-real-session.out'"
+fi
 
 fi
 if lane_wants walk; then

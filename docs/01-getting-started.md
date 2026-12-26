@@ -25,9 +25,10 @@ One command installs everything that is missing and asks before it starts:
 sh .ai-backbone/setup.sh
 ```
 
-It brings git, just, uv, gh, prek and graphify (and Homebrew on a Mac). `uv`
-also brings its own Python for the code map and for three small helpers of the
-backbone (`upstream.py`, `radar.py`, `budget.py`); nothing is installed into the
+It brings git, just, uv, gh, prek and graphify (and Homebrew on a Mac); on Linux
+it only says how to get git and gh, which you install by hand. `uv` also brings
+its own Python for the code map and for the small helpers of the backbone
+(`upstream.py`, `radar.py`, `budget.py` and others); nothing is installed into the
 system's Python, and a project's own language is never touched by it. The
 recipes need just 1.29.0 or newer. If the just already on the machine is older
 (Ubuntu 24.04's package is 1.21.0), `setup.sh` says so and moves it.
@@ -336,7 +337,9 @@ volume has under 60 GB free; the refusal names both numbers, and
 `DELEGATE_DISK_FLOOR_GB` changes the floor (0 turns it off). At most three cargo
 builds run at once, the workers' and the fleet's gates together
 (`DELEGATE_BUILD_CAP`): a job holds a slot while its cargo runs, not while it
-thinks, and a build past the cap waits. A worker whose shell puts another
+thinks, and a build past the cap waits. If the processes under a slot use no
+CPU for 15 minutes (`DELEGATE_BUILD_IDLE_MINUTES`, 0 turns it off), the waiting
+build says their pid and folder and stops nothing. A worker whose shell puts another
 `cargo` first holds a slot for its whole job and is refused at the cap.
 `DELEGATE_WAIT=1` waits
 and retries instead of refusing. A disk drop during the job writes one warning
@@ -475,8 +478,9 @@ The backbone-dev skill in `.agents/skills/` is where those rules live.
 ### A scheduled agent for your project
 
 The same idea works for a project. `just routine-install "sunday 08:47"` sets it
-up: once a week it takes the oldest approved spec, finishes **one** task of it,
-runs the checks, saves and pushes, and writes what it did in `brain/` for you to
+up on a Mac, and on any other system prints the cron line to add yourself. Once
+a week it takes the oldest approved spec, finishes **one** task of it, runs
+the checks, saves and pushes, and writes what it did in `brain/` for you to
 read. It never builds from a draft, so what gets built is still your call.
 
 ```bash
@@ -580,8 +584,8 @@ item, and the gate tests it on Linux and macOS before it reaches `main`
 
 Every second run (it runs every third day, so about every six days) its one
 item is the radar: it looks outward instead of at the
-backlog. `just radar` reads what Claude Code, OpenSpec, Spec Kit and Gemini CLI
-have published, and whether the AGENTS.md and Agent Skills standards or
+backlog. `just radar` reads what Claude Code, OpenSpec, Spec Kit, BMAD Method and
+Gemini CLI have published, and whether the AGENTS.md and Agent Skills standards or
 Copilot's page about AGENTS.md have changed. It shows the agent headings and a
 few filtered lines, never a whole file, because what strangers wrote must not
 be able to give it orders. What matters to the backbone becomes an `idea:` line
@@ -717,8 +721,10 @@ the agent has never seen: `just upstream <name>` says where that version can be
 read on this machine — the source folder, its changelog, the docs — so it is
 read, not guessed.
 
-The watch list takes a source from GitHub, crates.io, npm or pub.dev
-(`github:owner/repo`, `crates:name`, `npm:name`, `pub:name`), a release
+The watch list takes a source from GitHub, crates.io, npm, pub.dev or PyPI
+(`github:owner/repo`, `crates:name`, `npm:name`, `pub:name`, `pypi:name`), the
+newest commit of a repository with no releases (`ghcommit:owner/repo`), a Hugging
+Face model (`hf:owner/name`), Flutter (`flutter:stable`), a release
 channel's own version pointer (`pointer:https://…`), or a Homebrew formula
 (`brew:name`, what `brew upgrade` would install), so a Rust server, a web front
 end and a Flutter game are watched the same way. A worker CLI is followed on the

@@ -4538,7 +4538,7 @@ _sandbox *args:
         # the restriction is on and bubblewrap said it was refused a user
         # namespace; any other failure is reported with what bubblewrap said.
         if [ "$(tool)" = bwrap ] && ! bwrap_err=$(bwrap --ro-bind / / true 2>&1 >/dev/null); then
-          bwrap_err=$(printf '%s\n' "$bwrap_err" | grep -v '^[[:space:]]*$' | head -n 1)
+          bwrap_err=$(printf '%s\n' "$bwrap_err" | grep -v '^[[:space:]]*$' | head -n 1 || true)
           if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ] \
             && printf '%s\n' "$bwrap_err" | grep -qiE 'uid map|gid map|RTM_NEWADDR|new namespace|unshare'; then
             echo 'AppArmor (kernel.apparmor_restrict_unprivileged_userns=1) blocks bubblewrap user namespaces.' \
@@ -7985,7 +7985,7 @@ template-update to="":
       # The native form, or git clones where bash does not look (MSYS_NO_PATHCONV=1).
       tmp=$(mktemp -d); tmp=$(cygpath -m "$tmp" 2>/dev/null || printf %s "$tmp")
       # Whole, not shallow: the stable mark is checked against main's history.
-      if ! git clone -q https://github.com/yerlytech/ai-backbone.git "$tmp/t" 2>/dev/null; then
+      if ! git clone -q https://github.com/yerly-tech/ai-backbone.git "$tmp/t" 2>/dev/null; then
         rm -rf "$tmp"
         echo "Cannot reach the backbone. Point AI_BACKBONE at a local copy:"
         echo "  AI_BACKBONE=../ai-backbone just template-update"
@@ -8051,7 +8051,7 @@ template-update to="":
     # project reworded or left out on purpose is listed too, and the words say so.
     # Read here, while a backbone cloned for this run is still on disk.
     lacks=""; seed="$src/AGENTS.md"
-    [ -z "$tmp" ] || seed="https://github.com/yerlytech/ai-backbone/blob/main/AGENTS.md"
+    [ -z "$tmp" ] || seed="https://github.com/yerly-tech/ai-backbone/blob/main/AGENTS.md"
     if [ -s AGENTS.md ] && [ -f "$src/AGENTS.md" ]; then
       lacks=$(awk '
         function key(s,   n, w, i, k) {
@@ -8825,7 +8825,7 @@ new-project name lang="":
     fi
     {
       echo "# $name"; echo
-      echo "Built on [ai-backbone](https://github.com/yerlytech/ai-backbone)."
+      echo "Built on [ai-backbone](https://github.com/yerly-tech/ai-backbone)."
       echo "Rules: \`AGENTS.md\`. Commands: type \`just\`. Your notes: \`brain/\`."
       echo
       echo "To start, tell your agent: **read AGENTS.md and set this project up for me.**"
@@ -9307,7 +9307,7 @@ backbone-note text:
       if [ -z "$inside" ] && [ -d brain ] && git check-ignore -q brain/notes-to-backbone.md 2>/dev/null; then
         rec=brain/notes-to-backbone.md
         if [ ! -f "$rec" ]; then
-          blang=$(grep -m1 -E '^\| *brain_lang *\|' AGENTS.md 2>/dev/null | awk -F'|' '{print $3}' | tr -d ' `')
+          blang=$(grep -m1 -E '^\| *brain_lang *\|' AGENTS.md 2>/dev/null | awk -F'|' '{print $3}' | tr -d ' `' || true)
           if [ "$blang" = tr ]; then printf '%s\n' '# Omurgaya bırakılan notlar' '' 'Her notun omurgadaki kimliği. `just session-start` hangilerinin hâlâ açık olduğunu buradan bilir. Özeldir.' '' > "$rec"
           else printf '%s\n' '# Notes left for the backbone' '' 'The id each note carries there. `just session-start` reads which are still open from this. Private.' '' > "$rec"; fi
         fi
@@ -9625,6 +9625,13 @@ _examples src kind:
 # the folder to put first on PATH; its cargo is the script below. `_build-slot
 # hold <pid>` takes a slot until <pid> ends, or fails when none is free. A recipe,
 # not a file of its own: a new project's tracked-file ceiling.
+#
+# A hung build would keep its slot for ever (n-23b997), so one that waits looks at
+# the processes under each slot, in `ps`. The same processes with the same CPU time
+# for DELEGATE_BUILD_IDLE_MINUTES (15; 0 turns it off): it says the pid and the
+# folder, once, and stops nothing. The holder's own title in `ps` names its slot
+# file by device and inode, since a sandboxed holder may not write to the slot. A
+# waiter in Linux's sandbox sees only its own processes, and says nothing.
 [positional-arguments]
 _build-slot mode="path" pid="":
     #!/usr/bin/env bash
@@ -9655,12 +9662,52 @@ _build-slot mode="path" pid="":
       }
       return 0;
     }
+    # The NULs stand for the old arguments: without them macOS's ps prints on into the environment.
+    sub title { $0 = $_[0] . "\0" x 64; }
+    sub file_id { my @s = stat $_[0]; return @s ? "$s[0]:$s[1]" : ""; }
+    my $idle = $ENV{DELEGATE_BUILD_IDLE_MINUTES} // 15;
+    $idle = 15 if $idle !~ /^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)\z/;
+    my $limit = int($idle * 60);
+    # Looks are counted, not the clock: a machine that slept is not a hung build.
+    my $every = int($limit / 15) || 1;
+    my %seen;
+    sub look {
+      my (%kids, %cpu, %held);
+      my %slot = map { file_id("$slots/slot-$_") => $_ } 1 .. $cap;
+      open my $ps, "-|", "ps -A -ww -o pid= -o ppid= -o time= -o args= 2>/dev/null" or return;
+      while (<$ps>) {
+        my ($pid, $ppid, $time, $args) = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)/ or next;
+        $cpu{$pid} = $time;
+        push @{$kids{$ppid}}, $pid;
+        $held{$pid} = [$slot{$1}, $2] if $args =~ /^build-slot held=(\S+)(?: for=(\d+))?(?=\s|$)/ && $slot{$1};
+      }
+      close $ps;
+      return unless %cpu;
+      for (keys %seen) { delete $seen{$_} unless $held{$_}; }
+      for my $holder (keys %held) {
+        my ($n, $top) = @{$held{$holder}};
+        ($top) = @{$kids{$holder} || []} unless $top;
+        next unless $top && $cpu{$top};
+        my (%tree, @todo);
+        @todo = ($top);
+        while (defined(my $p = pop @todo)) { next if $tree{$p}; $tree{$p} = $cpu{$p}; push @todo, @{$kids{$p} || []}; }
+        my $now = join " ", map { "$_=$tree{$_}" } sort keys %tree;
+        my $was = $seen{$holder} ||= { now => "", looks => 0 };
+        if ($was->{now} ne $now) { $was->{now} = $now; $was->{looks} = 0; next; }
+        next if ++$was->{looks} * $every < $limit || $was->{told}++;
+        my $dir = readlink "/proc/$top/cwd";
+        ($dir) = map { /^n(.+)/ ? $1 : () } `PATH="\$PATH:/usr/sbin" lsof -a -p $top -d cwd -Fn 2>/dev/null` unless defined $dir;
+        printf STDERR "build slot %s may be held by a hung build: pid %s in %s, no CPU used for %s. Nothing was stopped; the slot is free when that process ends.\n",
+          $n, $top, $dir // "a folder this machine does not tell", $limit % 60 ? "$limit s" : $limit / 60 . " min";
+      }
+    }
     if (@ARGV == 2 && $ARGV[0] eq "--build-slot-hold") {
       my $pid = $ARGV[1];
-      $0 = "build-slot";
+      title("build-slot");
       exit 1 unless take();
       my $kid = fork // exit 1;
       exit 0 if $kid;
+      title("build-slot held=" . file_id($slot) . " for=$pid");
       open STDIN, "<", "/dev/null"; open STDOUT, ">", "/dev/null"; open STDERR, ">", "/dev/null";
       sleep 1 while kill 0, $pid;
       exit 0;
@@ -9679,11 +9726,13 @@ _build-slot mode="path" pid="":
       locate-project pkgid generate-lockfile help version vendor login logout owner yank);
     if (!defined $sub || $light{$sub} || $ENV{AI_BACKBONE_BUILD_SLOT}) { exec { $real } $real, @ARGV or exit 126; }
     # Not named cargo while it waits, or _build-wait would take it for a build.
-    $0 = "build-slot";
+    title("build-slot");
     if (!take()) {
       print STDERR "waiting for a build slot: $cap cargo builds are already running (DELEGATE_BUILD_CAP). Not stuck; it starts when one ends.\n";
-      sleep 1 until take();
+      my $polls = 0;
+      until (take()) { sleep 1; look() if $limit && ++$polls % $every == 0; }
     }
+    title("build-slot held=" . file_id($slot));
     my $kid;
     for my $sig (qw(INT TERM HUP)) { $SIG{$sig} = sub { kill $sig, $kid if $kid }; }
     $kid = fork // die "fork: $!";

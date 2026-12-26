@@ -12,11 +12,10 @@
 # repository is github.com/gnpaone/rust-just; read on PyPI 2026-09-19, where it
 # stood at 1.58.0, the author's newest). It is used on purpose: one installer
 # fewer, and it arrives where just.systems is unreachable, a locked-down cloud
-# sandbox for one. docs/upstream.toml watches github:casey/just, the author's
-# releases, and nothing watches the package itself. A row for it would need a
-# `pypi:` source kind, which upstream.py does not have, and it is not built:
-# `just tools-update` moves the package, and the floor further down stops a
-# just that is too old, wherever it came from.
+# sandbox for one. docs/upstream.toml watches the package itself
+# (`pypi:rust-just`): what is released there is what `just tools-update` can
+# install. The floor further down stops a just that is too old, wherever it
+# came from.
 #
 # The exit code says one thing, for the caller that reads it (this repo's CI,
 # an agent's first step): 0 when git, just (1.29.0 or newer), uv, prek and
