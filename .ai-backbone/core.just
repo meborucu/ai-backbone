@@ -7381,8 +7381,18 @@ snapshot:
 archive path:
     #!/usr/bin/env bash
     set -euo pipefail
-    src="$1"; src="${src%/}"
+    # Read from the folder `just` was typed in, as `just save` reads a path: the
+    # recipe runs at the root, where another file can have the same name.
+    from={{quote(invocation_directory())}}
+    src="$1"; case "$src" in /*|[A-Za-z]:*) ;; *) src="$from/$src" ;; esac
+    while case "$src" in ?*/) true ;; *) false ;; esac; do src="${src%/}"; done
     if [ ! -e "$src" ]; then echo "No such file or folder: $src"; exit 1; fi
+    # Named from the root. A link is moved itself, not what it points to.
+    root=$(pwd -P)
+    if [ -d "$src" ] && [ ! -L "$src" ]; then src=$(cd "$src" && pwd -P)
+    else src="$(cd "$(dirname "$src")" && pwd -P)/$(basename "$src")"; fi
+    case "$root/" in "$src"/*) echo "Not moved: $1 is the project itself, or a folder it is in."; exit 1 ;; esac
+    src="${src#"$root"/}"
     case "$src" in .archive/*|.archive) echo "$src is already in .archive/."; exit 0 ;; esac
     mkdir -p .archive
     if [ ! -f .archive/README.md ] && [ -f .ai-backbone/templates/archive-README.md ]; then
@@ -7390,7 +7400,11 @@ archive path:
     fi
     dst=".archive/$(basename "$src")"
     if [ -e "$dst" ]; then echo "$dst already exists. Rename one of them first."; exit 1; fi
-    if git ls-files --error-unmatch "$src" >/dev/null 2>&1; then git mv -k "$src" "$dst"; else mv "$src" "$dst"; fi
+    # Without -k: with it git leaves out what it cannot move (a file in a merge
+    # conflict) and still ends well.
+    if git ls-files --error-unmatch -- "$src" >/dev/null 2>&1; then
+      git mv -- "$src" "$dst" || { echo "Not moved: git refused $src, for the reason above."; exit 1; }
+    else mv -- "$src" "$dst"; fi
     echo "  moved   $src -> $dst"
     echo "Add a line at the top of it (or a note next to it) saying when and why. Then: just save"
 
