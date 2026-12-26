@@ -11061,6 +11061,8 @@ _notes-send src:
     lock="$gd/backbone-level.lock"
     sending="$box.sending.$$"
     mv "$box" "$sending" 2>/dev/null || exit 0
+    # A line put back by hand can end without a newline: read would drop that note.
+    [ -z "$(tail -c1 "$sending")" ] || echo >> "$sending"
     wt=""
     drop() { [ -n "$wt" ] || return 0; g worktree remove --force "$wt" >/dev/null 2>&1 || rm -r "$wt" 2>/dev/null || true; rm -f "$wt.todo" "$wt.bad"; rmdir "$(dirname "$wt")" 2>/dev/null || true; g worktree prune >/dev/null 2>&1 || true; wt=""; }
     # What did not go out returns to the box, ahead of what came in meanwhile.

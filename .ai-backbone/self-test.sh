@@ -1852,6 +1852,8 @@ printf -- '- [ ] 2026-01-06, n-c105ed: core.just: closed meanwhile\n' > "$box"
 check "a kept note somebody closed on cloud meanwhile counts as delivered, and does not come back open" "says 'there already' online just _notes-send '$hub/bb' && [ \$(hublines) -eq $lines ] && [ ! -e '$box' ]"
 printf -- '- [ ] 2026-01-06, n-c105ed: core.just: closed meanwhile\n- [ ] 2026-01-06, n-0be1df: core.just: not there yet\n' > "$box"
 check "and in a batch only the note whose own id is not there goes out" "says '^sent +1 note' online just _notes-send '$hub/bb' && says 'n-0be1df: core.just: not there yet' onhub && ! says '^- \[ \] 2026-01-06, n-c105ed' onhub && [ ! -e '$box' ]"
+printf -- '- [ ] 2026-01-06, n-1a57ed: core.just: no newline after it' > "$box"
+check "a kept note with no newline after it goes out, and is not called there already" "says '^sent +1 note' online just _notes-send '$hub/bb' && says 'n-1a57ed: core.just: no newline' onhub && [ ! -e '$box' ]"
 # A contributor who cannot write to the backbone's GitHub (issue #62): the
 # refused push is said once, with the fork path, and later notes and sessions
 # leave the box alone instead of saying "not sent" every time. The hub refuses
