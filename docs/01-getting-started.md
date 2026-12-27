@@ -111,6 +111,8 @@ just adopt ../my-repo
 
 It copies the backbone's files in, adds what is missing (`AGENTS.md`, `brain/`,
 the hooks), keeps every file the repo already has, and saves nothing until you do.
+A repo with a justfile of its own keeps it: `adopt` prints the lines to add to
+it and the two commands to run after that.
 
 ## 3. Section 0 of AGENTS.md
 

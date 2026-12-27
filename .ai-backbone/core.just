@@ -8890,10 +8890,14 @@ adopt path:
     # The project has no recipes yet, so every `just` call below points at the core file itself.
     core() { just -f .ai-backbone/core.just -d . "$@"; }
     added=0; kept=0; agents_copied=""
+    # just reads justfile, Justfile and .justfile, in any case, and refuses a folder
+    # with two of them: the project's own one is kept under the name it has.
+    own_just=$(ls -A | LC_ALL=C grep -iE '^\.?justfile$' | head -n 1 || true)
     # Owned files: copied. Seeds: copied only when the project has no file of that name.
     for section in project seed; do
       while IFS=$'\t' read -r from to; do
         [ -f "$src/$from" ] || continue
+        if [ "$to" = Justfile ] && [ -n "$own_just" ]; then kept=$((kept+1)); echo "  kept    $own_just (yours)"; continue; fi
         if [ -f "$to" ]; then kept=$((kept+1)); echo "  kept    $to (yours)"; continue; fi
         # The placeholder README is for an empty src/; a repo with code does not need it.
         if [ "$to" = src/README.md ] && [ -n "$(ls -A src 2>/dev/null)" ]; then continue; fi
@@ -8919,9 +8923,11 @@ adopt path:
       printf '\n# Private vault and local snapshots (ai-backbone). Never committed.\nbrain/\n.snapshots/\n' >> .gitignore
       echo "  .gitignore: added brain/ and .snapshots/"
     fi
-    if [ -f Justfile ] && ! grep -q '\.ai-backbone/core\.just' Justfile; then
-      echo "  Justfile is yours and was kept. Add this line near its top so the backbone's recipes load:"
+    if [ -n "$own_just" ] && ! grep -q '\.ai-backbone/core\.just' "$own_just"; then
+      echo "  $own_just is yours and was kept. Add these lines near its top so the backbone's recipes load, and a language layer's:"
       echo "      import? '.ai-backbone/core.just'"
+      echo "      import? 'stack.just'"
+      echo "  Then run: just sync-rules, and just hooks-install. Until then no save is checked for secrets."
     fi
     if [ -f AGENTS.md ] && ! grep -q '^| brain_lang |' AGENTS.md; then
       echo "  AGENTS.md is yours and was kept. Compare it with $src/AGENTS.md and add section 0 (project, brain_lang, chat_lang, tools)."

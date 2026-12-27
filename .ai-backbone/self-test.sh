@@ -4089,6 +4089,18 @@ check "adopted: AGENTS.md names this project, not the backbone" "grep -qE '^\| p
 check "adopted: doctor finds nothing missing"         "! says '^  (MISS|warn  (hooks|rule))' repo_doctor"
 check "adopted: the lint hook came with the backbone" "grep -q '_lint-if-any' .pre-commit-config.yaml"
 check "adopted: second adopt changes nothing"         "cd '$root' && says 'already on the backbone' just adopt '$a'"
+# A repo with its own justfile, in the lower case just's manual writes: it got a second
+# one beside it, and just refuses a folder with two. Then what adopt prints is followed.
+aj="$tmp/old-just"; mkdir -p "$aj"
+( cd "$aj" && printf 'hello:\n    @echo hello from mine\n' > justfile && git init -qb main && git add -A && git commit -qm "chore: init" ) >/dev/null 2>&1
+out=$( cd "$root" && just adopt "$aj" 2>&1 )
+cd "$aj" || exit 1
+ls -A > "$tmp/adopt-just-names"
+check "adopted: an own justfile stays the only one, and still runs" "[ \$(grep -ic '^justfile\$' '$tmp/adopt-just-names') -eq 1 ] && says '^hello from mine' just hello && grep -q 'kept    justfile (yours)' <<<\"\$out\""
+{ sed -n "s/^ *\(import? '.*'\)\$/\1/p" <<<"$out"; cat justfile; } > "$tmp/adopt-justfile"; cat "$tmp/adopt-justfile" > justfile
+printf '_from-the-layer:\n    @echo layer\n' > stack.just
+check "adopted: with the printed lines in it the backbone and a language layer load" "says '^layer' just _from-the-layer && says '^hello from mine' just hello && says '^claude' just _tools"
+check "adopted: and the printed commands put the hooks and the skill copies in" "grep -q 'just sync-rules, and just hooks-install' <<<\"\$out\" && just sync-rules && just hooks-install && [ -f .git/hooks/pre-commit ] && [ -f .claude/skills/session/SKILL.md ]"
 
 # ── spec 015: build output on a machine that builds several projects at once ──
 fi
