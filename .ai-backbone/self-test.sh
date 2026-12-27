@@ -1619,6 +1619,15 @@ just hooks-install >/dev/null 2>&1
 mkdir -p nested/.ai-backbone && cp .ai-backbone/core.just nested/.ai-backbone/ && cp AGENTS.md nested/ && printf "import '.ai-backbone/core.just'\n" > nested/Justfile
 check "a folder inside somebody else's repository is still not one, and a save there stages nothing" "( cd nested && says 'No git repo yet' just save x ) && [ -z \"\$(git diff --cached --name-only)\" ]"
 rm -rf nested
+# The folder just is typed in was pasted into the script, and one apostrophe in its
+# path (Ali's work) ended every save there with a bash syntax error.
+git clone -q . "$tmp/s13's copy" 2>/dev/null
+out=$(cd "$tmp/s13's copy" && mkdir -p src/deep && echo x > src/deep/new.txt && echo y > other.txt && cd src/deep && just save 'docs: one path' new.txt 2>&1); rc=$?
+check "save works in a folder with an apostrophe in its path" "[ $rc -eq 0 ] && [ \"\$(git -C \"\$tmp/s13's copy\" show --format= --name-only HEAD)\" = src/deep/new.txt ]"
+out=$(cd "$tmp/s13's copy" && just save 'docs: no such path' gone.txt 2>&1); rc=$?
+check "and names a path that is not there as it was typed" "[ $rc -ne 0 ] && grep -q '^Not saved: gone.txt is not in this project' <<<\"\$out\""
+out=$(cd "$tmp/s13's copy" && just save 'docs: the rest' 2>&1); rc=$?
+check "and a save of everything goes through there too" "[ $rc -eq 0 ] && [ -z \"\$(git -C \"\$tmp/s13's copy\" status --porcelain)\" ]"
 # A file over the size limit, which is 5,000 KB and was not raised: nobody has
 # measured a real asset yet. The refusal said "fix what the check above says",
 # which gives somebody who is no programmer nothing to do, and the file stayed

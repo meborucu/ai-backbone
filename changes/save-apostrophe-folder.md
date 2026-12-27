@@ -1,0 +1,1 @@
+**`just save` works in a folder with an apostrophe in its path.** In a project kept under a folder such as `Ali's work`, every save ended with `syntax error near unexpected token` and nothing was saved.

@@ -5749,8 +5749,8 @@ save msg *paths:
     # prek sets every other changed file aside and puts it back after, and a
     # write that lands in between is thrown away (prek 0.5.5, measured). A path
     # is read from the folder `just` was typed in, as the person meant it.
-    paths=()
-    for p in "$@"; do case "$p" in /*|[A-Za-z]:*) paths+=("$p") ;; *) paths+=("{{invocation_directory()}}/$p") ;; esac; done
+    paths=(); typed_in={{quote(invocation_directory())}}
+    for p in "$@"; do case "$p" in /*|[A-Za-z]:*) paths+=("$p") ;; *) paths+=("$typed_in/$p") ;; esac; done
     named=${#paths[@]}
     # Nothing new for a project, while the shell holds changes that no project
     # save takes (src/ and the other files at its root, n-c1dac2): saying
@@ -5852,7 +5852,7 @@ save msg *paths:
       for p in "${paths[@]}"; do
         if [ ! -e "$p" ] && [ -z "$(git ls-files -- "$p" 2>/dev/null)" ] && [ -z "$(git ls-files --deleted -- "$p" 2>/dev/null)" ] \
            && [ -z "$(git diff --cached --name-only -- "$p" 2>/dev/null)" ]; then
-          echo "Not saved: ${p#{{invocation_directory()}}/} is not in this project, and git has never had it."; exit 1
+          echo "Not saved: ${p#"$typed_in"/} is not in this project, and git has never had it."; exit 1
         fi
       done
     fi
