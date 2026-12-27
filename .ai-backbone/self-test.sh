@@ -1215,6 +1215,17 @@ cp .claude/settings.json "$tmp/settings-before-sync"
 check "an unrecorded skill copy and settings.json survive sync" "says 'kept .claude/skills/mine' just sync-rules && grep -q 'project skill' .claude/skills/mine/SKILL.md && cmp -s .claude/settings.json '$tmp/settings-before-sync'"
 rm -rf .claude/skills/mine && just sync-rules >/dev/null
 before=$(find .claude/skills -type f | sort | xargs cksum)
+# A Copilot or Junie file the project wrote itself, with its tool in the tools row or
+# not: it was removed, or written over, and adopt said nothing was overwritten.
+cp AGENTS.md "$tmp/agents-own-rules"; mkdir -p .github .junie
+echo 'our own rules' > .github/copilot-instructions.md; echo 'our own rules' > .junie/guidelines.md
+own_rules() { [ "$(cat .github/copilot-instructions.md .junie/guidelines.md 2>/dev/null)" = "$(printf 'our own rules\nour own rules')" ]; }
+check "sync-rules keeps a Copilot and a Junie file the project wrote, and names them" "says 'kept    .github/copilot-instructions.md' just sync-rules && says 'kept    .junie/guidelines.md' just sync-rules && own_rules"
+perl -pi -e 's/^\| tools \| claude \|/| tools | all |/' AGENTS.md
+check "also when their tools are in the tools row, and the save check accepts them" "just sync-rules >/dev/null; own_rules && just _rules-check"
+rm -f .github/copilot-instructions.md .junie/guidelines.md
+check "and a copy it generated is still written, checked and removed" "just sync-rules >/dev/null && grep -q 'GENERATED FILE' .junie/guidelines.md && echo '- a new rule' >> AGENTS.md && ! just _rules-check >/dev/null && just sync-rules >/dev/null && just _rules-check && cp '$tmp/agents-own-rules' AGENTS.md && just sync-rules >/dev/null && [ ! -e .github/copilot-instructions.md ] && [ ! -e .junie/guidelines.md ]"
+cp "$tmp/agents-own-rules" AGENTS.md; just sync-rules >/dev/null
 check "a second sync-rules changes no skill copy" "just sync-rules >/dev/null && [ \"\$before\" = \"\$(find .claude/skills -type f | sort | xargs cksum)\" ]"
 cp AGENTS.md "$tmp/agents-tools"
 perl -pi -e 's/^\| tools \| claude \|/| tools | cursor |/' AGENTS.md
@@ -4078,11 +4089,13 @@ section "adopting an existing repo"
 a="$tmp/old-repo"; mkdir -p "$a/src"
 ( cd "$a" && echo "# My old repo" > README.md && echo "node_modules/" > .gitignore && echo "x" > src/app.js \
   && git init -qb main && git add -A && git commit -qm "chore: init" ) >/dev/null 2>&1
+mkdir -p "$a/.github"; echo 'our own rules' > "$a/.github/copilot-instructions.md"; git -C "$a" add -A; git -C "$a" commit -qm "docs: our own Copilot rules"
 cp "$a/README.md" "$tmp/adopt-readme-before"
-if ( cd "$root" && just adopt "$a" ) >/dev/null 2>&1; then ok "adopt runs"; else bad "adopt runs"; fi
+if ( cd "$root" && just adopt "$a" ) >"$tmp/adopt.out" 2>&1; then ok "adopt runs"; else bad "adopt runs"; fi
 cd "$a" || exit 1
 check "adopted: own README byte-identical"            "cmp -s README.md '$tmp/adopt-readme-before'"
 check "adopted: own .gitignore kept and ignores brain/" "grep -q '^node_modules/' .gitignore && grep -q '^brain/' .gitignore"
+check "adopted: own Copilot rules kept, and said"     "[ \"\$(cat .github/copilot-instructions.md)\" = 'our own rules' ] && grep -q 'kept    .github/copilot-instructions.md' '$tmp/adopt.out'"
 check "adopted: core, AGENTS.md and hooks in place"   "[ -f .ai-backbone/core.just ] && [ -f AGENTS.md ] && [ -f .git/hooks/pre-commit ]"
 check "adopted: no placeholder README in a src/ with code" "[ ! -f src/README.md ]"
 check "adopted: AGENTS.md names this project, not the backbone" "grep -qE '^\| project \| old-repo \|' AGENTS.md"

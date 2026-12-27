@@ -1173,7 +1173,15 @@ sync-rules:
     set -euo pipefail
     tools=$(just _tools)
     has() { case ",$tools," in *,all,*|*,"$1",*) return 0 ;; *) return 1 ;; esac; }
+    # A file of that name without the header below is the project's own (a repo
+    # brought in by `just adopt` can have one): never written over, never removed.
     gen() {
+      if [ -f "$2" ]; then
+        case "$(head -n 1 "$2")" in
+          *"GENERATED FILE"*) ;;
+          *) echo "  kept    $2 (yours, not a generated copy)"; return 0 ;;
+        esac
+      fi
       if has "$1"; then
         mkdir -p "$(dirname "$2")"
         {
@@ -8928,7 +8936,7 @@ adopt path:
     fi
     if [ -z "$(core _is-repo)" ]; then git init -q -b main; echo "  git repo created"; fi
     core brain-init >/dev/null 2>&1 || true
-    core sync-rules >/dev/null 2>&1 || true
+    said=$(core sync-rules 2>/dev/null || true); sed -n '/^  kept/p' <<<"$said"
     hook=$(core _hook-lint 2>/dev/null || true); if [ -n "$hook" ]; then echo "  $hook"; fi
     if command -v prek >/dev/null 2>&1; then core hooks-install >/dev/null 2>&1 || true; fi
     core _vault-hooks >/dev/null 2>&1 || true
@@ -11486,6 +11494,8 @@ _rules-check:
     for pair in "copilot:.github/copilot-instructions.md" "junie:.junie/guidelines.md"; do
       t="${pair%%:*}"; f="${pair#*:}"
       if has "$t"; then
+        # The project's own file: sync-rules keeps it, so it is not out of date.
+        if [ -f "$f" ]; then case "$(head -n 1 "$f")" in *"GENERATED FILE"*) ;; *) continue ;; esac; fi
         if [ ! -f "$f" ] || ! tail -n +5 "$f" | diff -q - AGENTS.md >/dev/null 2>&1; then
           echo "$f is out of date. Run just sync-rules, then stage the result."; bad=1
         fi
