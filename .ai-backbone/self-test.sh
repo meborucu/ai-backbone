@@ -634,6 +634,18 @@ for s in MINGW64_NT-10.0 Linux; do mkdir -p "$tmp/uname-$s"; printf '#!/bin/sh\n
 mkdir -p "$tmp/uvlog"; printf '#!/bin/sh\ncase "$1 $2" in "tool list") cat "$UV_FAKE_LIST" ;; "tool upgrade") echo "uv $*" ;; esac\n' > "$tmp/uvlog/uv"; printf '#!/bin/sh\nexit 0\n' > "$tmp/uvlog/python3"; chmod +x "$tmp/uvlog/uv" "$tmp/uvlog/python3"
 check "on Windows tools-update builds the tools on the system Python (issue #60)" "says 'uv tool upgrade prek --python .*python3' env UV_FAKE_LIST='$tmp/list-mac' PATH='$tmp/uname-MINGW64_NT-10.0:$tmp/uvlog:$tmp/shim:/usr/bin:/bin' just -f '$root/Justfile' -d '$tmp/home' tools-update"
 check "and elsewhere names no Python"                 "says '^uv tool upgrade prek\$' env UV_FAKE_LIST='$tmp/list-mac' PATH='$tmp/uname-Linux:$tmp/uvlog:$tmp/shim:/usr/bin:/bin' just -f '$root/Justfile' -d '$tmp/home' tools-update"
+# With no network every step failed and the recipe still ended in "Done.", at 0.
+# Stand-ins say what uv and prek say then; no request leaves.
+off="$tmp/offline"; mkdir -p "$off/bin" "$off/own" "$off/work"; ln -sf "$(command -v just)" "$off/bin/just"; : > "$off/work/.pre-commit-config.yaml"
+printf '#!/bin/sh\ncase "$1 $2" in "tool upgrade"|"self update") echo "error: dns error: failed to lookup address" >&2; exit 2 ;; esac\n' > "$off/bin/uv"
+printf '#!/bin/sh\ncase "$1" in update) echo "update failed: could not resolve host" >&2; exit 1 ;; esac\n' > "$off/bin/prek"
+# And a machine whose prek and uv another manager installed: uv refuses, nothing failed.
+printf '#!/bin/sh\ncase "$1 $2 $3" in "tool upgrade prek") echo "error: \`prek\` is not installed" >&2; exit 1 ;; "self update "*) echo "error: Self-update is only available for uv binaries installed via the standalone installation scripts." >&2; exit 2 ;; esac\n' > "$off/own/uv"
+chmod +x "$off/bin/uv" "$off/bin/prek" "$off/own/uv"
+out=$(PATH="$off/bin:/usr/bin:/bin" just -f "$root/Justfile" -d "$off/work" tools-update 2>&1); rc=$?
+check "tools-update with no network names what it did not update, and does not say Done" "[ $rc -ne 0 ] && grep -q '^Not finished. Not updated: prek graphifyy uv .pre-commit-config.yaml' <<<\"\$out\" && ! grep -q '^Done' <<<\"\$out\""
+out=$(PATH="$off/own:$tmp/shim:/usr/bin:/bin" just -f "$root/Justfile" -d "$tmp/home" tools-update 2>&1); rc=$?
+check "and a tool another manager installed is no failure" "[ $rc -eq 0 ] && grep -q '^Done' <<<\"\$out\""
 
 fi
 if lane_wants project; then

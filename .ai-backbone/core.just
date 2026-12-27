@@ -1204,14 +1204,19 @@ sync-rules:
 tools-update:
     #!/usr/bin/env bash
     set -uo pipefail
+    # What could not be updated, as with no network: named at the end, never "Done".
+    failed=""
     upgrade_uv_tool() {
-      local package="$1" output
-      output=$(uv tool upgrade "$package" ${pyarg[@]+"${pyarg[@]}"} 2>&1)
+      local package="$1" output rc=0
+      output=$(uv tool upgrade "$package" ${pyarg[@]+"${pyarg[@]}"} 2>&1) || rc=$?
       # uv keeps exact install pins and tells us when to replace them.
       case "$output" in
-        *"installed with an exact version pin"*) uv tool install "${package}@latest" ${pyarg[@]+"${pyarg[@]}"} 2>&1 | tail -1 ;;
+        *"installed with an exact version pin"*) rc=0; uv tool install "${package}@latest" ${pyarg[@]+"${pyarg[@]}"} 2>&1 | tail -1 || rc=$? ;;
+        # Not uv's to move: brew or another manager installed it.
+        *"is not installed"*) rc=0; printf '%s\n' "$output" | tail -1 ;;
         *) printf '%s\n' "$output" | tail -1 ;;
       esac
+      [ "$rc" -eq 0 ] || failed="$failed $package"
     }
     # On native Windows a tool built on uv's own CPython can fail with "os error
     # 448 ... untrusted mount point" (issue #60), so the tools are built on the
@@ -1247,15 +1252,16 @@ tools-update:
     # update-shell` and the `uv python find` of `_py` all still answer the way
     # setup.sh, upstream.py and _py read them.
     if command -v uv >/dev/null 2>&1 && ! { command -v brew >/dev/null 2>&1 && brew list --versions uv >/dev/null 2>&1; }; then
-      uv self update 2>&1 | tail -1
+      said=$(uv self update 2>&1) || case "$said" in *"standalone installation scripts"*|*"package manager"*) ;; *) failed="$failed uv" ;; esac
+      printf '%s\n' "$said" | tail -1
     fi
     if command -v prek >/dev/null 2>&1 && [ -f .pre-commit-config.yaml ]; then
-      prek update 2>&1 | tail -3
+      prek update 2>&1 | tail -3 || failed="$failed .pre-commit-config.yaml"
     fi
     # cargo-audit at the pin in docs/upstream.toml (n-2ed2cf). A machine with
     # no cargo has nothing to install it with; doctor names the command.
     if command -v cargo >/dev/null 2>&1; then
-      cargo install cargo-audit --version 0.23.0 --locked 2>&1 | tail -1
+      cargo install cargo-audit --version 0.23.0 --locked 2>&1 | tail -1 || failed="$failed cargo-audit"
     fi
     # A tool that lives as a binary and in no file has its pin in docs/upstream.toml
     # and nowhere else, so nothing held the two together: graphify was upgraded to
@@ -1279,6 +1285,10 @@ tools-update:
       # This file named, as tools-update was run: `just -f <it> -d <folder>`
       # leaves no Justfile where the recipe runs.
       done <<< "$(just -f "{{justfile()}}" -d . _tool-pins)"
+    fi
+    if [ -n "$failed" ]; then
+      echo "Not finished. Not updated:$failed. The reason is above; with no network, run just tools-update again when there is one."
+      exit 1
     fi
     echo "Done. Review .pre-commit-config.yaml$moved with 'git diff', then 'just save'."
 

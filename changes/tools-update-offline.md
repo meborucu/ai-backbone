@@ -1,0 +1,1 @@
+**`just tools-update` no longer says "Done." when it could not update.** With no network every tool failed and it still ended well. It now names what was not updated and ends with an error; a tool another package manager installed is not counted.
