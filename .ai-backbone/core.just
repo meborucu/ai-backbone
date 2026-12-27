@@ -8330,7 +8330,9 @@ routine-install when="sunday 08:47":
     brief=$(sh .ai-backbone/routine.sh --brief) || { echo "$brief"; exit 1; }
     if [ "$(uname)" != "Darwin" ]; then
       echo "This installs a macOS schedule. On this machine, run the same script from cron:"
-      echo "  $((10#$minute)) $((10#$hour)) * * $n  cd $PWD && sh .ai-backbone/routine.sh"
+      # Quoted: cron hands the line to sh, which cuts a path at its spaces.
+      here=$(printf '%s' "$PWD" | sed "s/'/'\\\\''/g")
+      echo "  $((10#$minute)) $((10#$hour)) * * $n  cd '$here' && sh .ai-backbone/routine.sh"
       echo "Everything else — the brief, the agent, the lock, the log — is the same."
       exit 1
     fi

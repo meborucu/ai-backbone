@@ -5098,6 +5098,12 @@ dh="$tmp/dhome"; mkdir -p "$dh/Desktop" "$tmp/mac"
 printf '#!/bin/sh\necho Darwin\n' > "$tmp/mac/uname"; chmod +x "$tmp/mac/uname"
 ( cd "$root" && just new-project "$dh/Desktop/deskproj" ) >/dev/null 2>&1
 check "routine-install refuses a project inside ~/Desktop on a Mac, and says why" "says 'inside ~/Desktop, and macOS does not let a scheduled job' bash -c 'cd \"$dh/Desktop/deskproj\" && HOME=\"$dh\" PATH=\"$tmp/mac:\$PATH\" just routine-install' && [ ! -d '$dh/Library/LaunchAgents' ]"
+# Elsewhere it prints a cron line, and cron hands that to sh: it has to work in a
+# path with spaces. The line is run here by sh; no crontab is touched.
+sp="$tmp/with space/it's here"; mkdir -p "$sp/.git" "$tmp/linux"; cp -R "$s26/Justfile" "$s26/.ai-backbone" "$sp/"
+printf '#!/bin/sh\necho Linux\n' > "$tmp/linux/uname"; chmod +x "$tmp/linux/uname"
+line=$(cd "$sp" && PATH="$tmp/linux:$PATH" just routine-install "sunday 08:47" 2>/dev/null | sed -n 's/^  47 8 \* \* 0  //p')
+check "the cron line routine-install prints works in a path with spaces" "[ -n \"\$line\" ] && says \"routine in .*/with space/it's here with\" env AI_AGENT_CMD='true {prompt}' sh -c \"\$line\" && grep -q 'finished, exit 0' '$tmp/says.out'"
 rl26="ai-backbone.routine.$(just _slug s26)"; mkdir -p "$dh/Library/LaunchAgents" "$tmp/mac26" brain/05-files
 sed -e "s|LABEL|$rl26|" -e 's|WEEKDAY|0|' -e 's|HOUR|8|' -e 's|MINUTE|47|' .ai-backbone/templates/routine.plist > "$dh/Library/LaunchAgents/$rl26.plist"
 printf '#!/bin/sh\nprintf "%%s\\t%%s\\t%%s\\n" 123 78 %s\n' "$rl26" > "$tmp/mac26/launchctl"; chmod +x "$tmp/mac26/launchctl"
