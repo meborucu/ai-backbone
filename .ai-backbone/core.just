@@ -7435,6 +7435,21 @@ snapshot:
     else
       echo "No zip and no bsdtar on this machine, so nothing to make the archive with."; exit 1
     fi
+    # A folder left out by its name can still hold files git tracks (docs/build/,
+    # a committed dist/). Those are the project's own, so they go in after.
+    kept=()
+    while IFS= read -r -d '' t; do
+      if [ -f "$t" ]; then kept+=("./$t"); fi
+    done < <(git ls-files -z -- '.references/' 'graphify-out/' ':(glob)**/node_modules/**' ':(glob)**/target/**' \
+             ':(glob)**/build/**' ':(glob)**/dist/**' ':(glob)**/.venv/**' 2>/dev/null)
+    if [ "${#kept[@]}" -gt 0 ]; then
+      if command -v zip >/dev/null 2>&1; then
+        printf '%s\0' "${kept[@]}" | xargs -0 zip -q "$out"
+      else
+        # bsdtar adds nothing to a zip that is already written.
+        echo "Not in the zip: ${#kept[@]} file(s) git tracks in a folder left out by its name, such as ${kept[0]#./}" >&2
+      fi
+    fi
     echo "$out"
 
 # Retire a file or folder into .archive/ (kept, committed, not read unless asked)

@@ -1,0 +1,1 @@
+**`just snapshot` keeps the files git tracks in a folder it leaves out by name.** `docs/build/` or a committed `dist/` was missing from the zip without a word. Where only bsdtar can write the zip, the recipe says how many such files are not in it.

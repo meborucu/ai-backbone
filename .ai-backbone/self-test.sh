@@ -1498,6 +1498,15 @@ if command -v zip >/dev/null 2>&1 || [ -n "$bt" ]; then
   snap_list() { local z; z=$(just snapshot) || return 1; if command -v unzip >/dev/null 2>&1; then unzip -l "$z"; else "$bt" -tf "$z"; fi; }
   check "snapshot leaves out the heavy folders, at the root as well as below it" \
         "! says '(node_modules|target|build|dist|\.venv)/' snap_list && says 'src/README.md' snap_list"
+  # A file git tracks in a folder of such a name is the project's own (docs/build/).
+  if command -v zip >/dev/null 2>&1; then
+    mkdir -p docs/build src/dist; echo own > "docs/build/a page.md"; echo own > "src/dist/a b.md"; echo heavy > docs/build/untracked.md
+    git add -f "docs/build/a page.md" "src/dist/a b.md"
+    z=$(just snapshot 2>/dev/null); rm -rf "$tmp/snap"; mkdir -p "$tmp/snap"; unzip -q "$z" -d "$tmp/snap" >/dev/null 2>&1
+    check "and keeps the files git tracks in a folder of such a name" \
+          "[ -f '$tmp/snap/src/README.md' ] && [ -f '$tmp/snap/docs/build/a page.md' ] && [ -f '$tmp/snap/src/dist/a b.md' ] && [ ! -e '$tmp/snap/docs/build/untracked.md' ] && [ ! -e '$tmp/snap/target' ]"
+    git rm -rqf --cached docs/build src/dist; rm -rf docs/build src/dist
+  fi
   rm -rf node_modules sub target .venv .snapshots
 else
   printf "  --    snapshot not checked: no zip and no bsdtar on this machine\n"
