@@ -1,0 +1,1 @@
+**`just spec login page` says that a name of several words goes in quotes.** The second word was dropped without a word and the spec was named `login`; now nothing is written and the line to type is shown, as `just adr` does. In a group shell the second word is still the idea.

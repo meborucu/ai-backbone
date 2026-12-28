@@ -5413,6 +5413,9 @@ spec name title="":
         project=$("$(just _py)" .ai-backbone/groups.py resolve)
       fi
       spec_dir="docs/specs/$project"
+    elif [ -n "${2:-}" ]; then
+      # The second word is a group shell's: just spec <project> "idea".
+      echo "A second word is read only in a group shell. A name of several words goes in quotes: just spec \"$1 $2\""; exit 1
     fi
     # n-e78e2e: `just spec --help` was a spec named help. A leading dash is refused.
     case "$name" in

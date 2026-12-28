@@ -1267,6 +1267,7 @@ check "save on a clean tree is calm"                  "says 'Nothing new to save
 check "spec name becomes a slug"                      "just spec 'İlk Fikir' && [ -f docs/specs/001-ilk-fikir.md ]"
 check "a fresh spec asks why the change belongs here"  "grep -q '^Why here, not in a project, a module or the app?' docs/specs/001-ilk-fikir.md"
 check "just spec refuses a name that starts with a dash" "! just spec --help && ! compgen -G 'docs/specs/*-help.md' && says 'does not start with a dash' just spec --help"
+check "just spec refuses a second word outside a group shell, and writes nothing" "! just spec login page && ! compgen -G 'docs/specs/*-login*.md' && says 'in quotes: just spec \"login page\"' just spec login page && just spec 'login page' && compgen -G 'docs/specs/*-login-page.md'"
 check "plain save message gets chore:"                "just save 'first spec' && says '^chore: first spec' git log -1 --format=%s"
 # Free text reaches a recipe's script as an argument, never as text spliced into it
 # (3.20.0): a dollar sign stays a dollar sign, a dollar-paren runs nothing, quotes and
