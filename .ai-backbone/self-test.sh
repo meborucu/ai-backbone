@@ -4075,6 +4075,21 @@ cd "$p" || exit 1
 fi
 if lane_wants adopt; then
 section "adopting an existing repo"
+# Files that stand at a path the backbone owns: adopt keeps them, and so does every
+# update after it. The backbone's own files beside them still come level.
+ak="$tmp/old-kept"; mkdir -p "$ak/.agents/skills/design"
+( cd "$ak" && echo "# ours" > .editorconfig && echo "our design skill" > .agents/skills/design/SKILL.md \
+  && git init -qb main && git add -A && git commit -qm "chore: init" ) >/dev/null 2>&1
+( cd "$root" && just adopt "$ak" ) >"$tmp/adopt-kept.out" 2>&1
+cd "$ak" || exit 1
+echo old >> .ai-backbone/templates/spec.md; echo old >> .agents/skills/spec/SKILL.md
+out=$(just template-update newest 2>&1)
+check "adopted: a file adopt kept is still the project's after template-update, and it says so" "[ \"\$(cat .editorconfig)\" = '# ours' ] && [ \"\$(cat .agents/skills/design/SKILL.md)\" = 'our design skill' ] && grep -q 'kept    .editorconfig (yours)' '$tmp/adopt-kept.out' && grep -q 'kept    .editorconfig (yours)' <<<\"\$out\""
+check "adopted: and the backbone's own files beside it are updated" "cmp -s .ai-backbone/templates/spec.md '$root/.ai-backbone/templates/spec.md' && cmp -s .agents/skills/spec/SKILL.md '$root/.agents/skills/spec/SKILL.md' && grep -q '^0 added, 2 updated' <<<\"\$out\""
+check "adopted: a kept file does not leave the project behind" "says 'Backbone: up to date' just template-check"
+printf '.ai-backbone/templates/spec.md\r\n.editorconfig\r\n' > .ai-backbone/kept.txt; echo old >> .ai-backbone/templates/spec.md
+just template-update newest >/dev/null 2>&1
+check "adopted: the list never holds back .ai-backbone/, and a line taken out brings the backbone's file" "[ \"\$(cat .editorconfig)\" = '# ours' ] && cmp -s .ai-backbone/templates/spec.md '$root/.ai-backbone/templates/spec.md' && cmp -s .agents/skills/design/SKILL.md '$root/.agents/skills/design/SKILL.md'"
 a="$tmp/old-repo"; mkdir -p "$a/src"
 ( cd "$a" && echo "# My old repo" > README.md && echo "node_modules/" > .gitignore && echo "x" > src/app.js \
   && git init -qb main && git add -A && git commit -qm "chore: init" ) >/dev/null 2>&1

@@ -8083,16 +8083,21 @@ template-update to="":
       echo "In full: $seed"
       echo "Add the ones that fit this project. Nothing was changed."
     }
-    # Copy the backbone's files where they differ.
-    changed=0; added=0
+    # Copy the backbone's files where they differ, but not over what adopt kept.
+    changed=0; added=0; kept=0; own=$(just _kept)
     while IFS=$'\t' read -r from to; do
       [ -f "$src/$from" ] || { echo "  missing upstream, skipped: $from"; continue; }
+      if grep -qxF -- "$to" <<<"$own"; then
+        if [ -f "$to" ] && ! cmp -s "$src/$from" "$to"; then echo "  kept    $to (yours)"; kept=$((kept+1)); fi
+        continue
+      fi
       if [ ! -f "$to" ]; then
         mkdir -p "$(dirname "$to")"; cp "$src/$from" "$to"; echo "  added   $to"; added=$((added+1))
       elif ! cmp -s "$src/$from" "$to"; then
         cp "$src/$from" "$to"; echo "  updated $to"; changed=$((changed+1))
       fi
     done < <(just _manifest "$man" project)
+    [ "$kept" -eq 0 ] || echo "  To get the backbone's file instead, take its line out of .ai-backbone/kept.txt and run this again."
     [ -n "$tmp" ] && rm -rf "$tmp"
     if command -v prek >/dev/null 2>&1 && [ -n "$(just _is-repo)" ]; then
       if [ -n "$(just _push-stage)" ]; then just _prek-hooks pre-commit commit-msg pre-push >/dev/null 2>&1 || true
@@ -8183,9 +8188,10 @@ template-check:
       note="; $theirs is newer, not marked stable yet"
       tree=$(just _stable-tree "$src" "${st#* }") && trap 'rm -rf "$tree"' EXIT && src="$tree" && theirs="${st%% *}"
     fi
-    behind=0
+    behind=0; own=$(just _kept)
     while IFS=$'\t' read -r from to; do
       [ -f "$src/$from" ] || continue
+      if grep -qxF -- "$to" <<<"$own"; then continue; fi
       if [ ! -f "$to" ] || ! cmp -s "$src/$from" "$to"; then behind=$((behind+1)); fi
     done < <(just _manifest "$src/.ai-backbone/manifest.txt" project)
     # The names the update would refuse, said here first (n-905ac8).
@@ -8887,6 +8893,15 @@ adopt path:
     if [ "$target" = "$src" ]; then echo "That is the backbone itself."; exit 1; fi
     if [ -f "$target/.ai-backbone/core.just" ]; then echo "$target is already on the backbone. Use: just template-update (there)."; exit 0; fi
     cd "$target"
+    # What stands here already at a path the backbone owns stays the project's, and
+    # template-update reads that from this list: it would put its own file there.
+    own=$(just -f "$src/.ai-backbone/core.just" -d "$src" _manifest "$src/.ai-backbone/manifest.txt" project | cut -f2 \
+      | grep -v '^\.ai-backbone/' | while IFS= read -r to; do if [ -f "$to" ]; then printf '%s\n' "$to"; fi; done)
+    if [ -n "$own" ]; then
+      mkdir -p .ai-backbone
+      printf '%s\n' "# This project's own files at paths the backbone has a file for: just adopt kept them," \
+        "# and just template-update leaves them alone. Take a line out to get the backbone's file." "$own" > .ai-backbone/kept.txt
+    fi
     # The project has no recipes yet, so every `just` call below points at the core file itself.
     core() { just -f .ai-backbone/core.just -d . "$@"; }
     added=0; kept=0; agents_copied=""
@@ -11216,6 +11231,11 @@ _backbone-tag src:
       echo "Backbone: v$v is tagged here, but GitHub would not take the tag. Nothing is lost; it is tried again next time."
     fi
     exit 0
+
+# The project's own files adopt kept at paths the backbone has a file for, one a
+# line (.ai-backbone/kept.txt). Nothing under .ai-backbone/ is ever the project's.
+_kept:
+    @[ ! -f .ai-backbone/kept.txt ] || awk '{ sub(/\r$/, "") } NF && !/^#/ && !/^\.ai-backbone\//' .ai-backbone/kept.txt
 
 # Print "from<TAB>to" for every entry of one manifest section: project | seed | backbone
 [positional-arguments]

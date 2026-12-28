@@ -7,6 +7,12 @@ description: Pull updates from ai-backbone, the backbone this repo is built on, 
 
 The backbone owns only the files listed in the `[project]` section of
 `.ai-backbone/manifest.txt`. Everything else is the project's and is never touched.
+So is a file `just adopt` found at one of those paths and kept (its own
+`.editorconfig`, a skill of the same name): `.ai-backbone/kept.txt` lists it, and
+the update says `kept`. A repo adopted before that list existed has none, and
+the recipe that brings the list in still writes over such a file: bring it back
+from the last save (`git show HEAD:<path> > <path>`) before saving the update,
+and write its path into `.ai-backbone/kept.txt`, one a line.
 
 ## Steps
 

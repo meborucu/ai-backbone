@@ -2,6 +2,8 @@
 #
 #   [project]   copied into every project and kept current by `just template-update`.
 #               Never edit these in a project; the next update overwrites them.
+#               Only a file `just adopt` found there and kept stays the project's:
+#               it is listed in .ai-backbone/kept.txt.
 #   [seed]      copied once by `just new-project`, then the project's own. Never updated.
 #   [backbone]  live only in the backbone. `just stack <lang>` and `just ci-init`
 #               fetch from here.
