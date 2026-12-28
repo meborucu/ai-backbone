@@ -130,11 +130,18 @@ original layout, files and hooks itself. A red test after the move also goes
 back on its own. The way back moves the
 files into one folder again, keeps `repo/`'s history, and adds one commit that
 brings the backbone files back; the shell's own history is kept in
-`brain/shell-git-<time>`.
+`brain/shell-git-<time>`. What changed in `.gitignore`, `.gitattributes` and
+`.editorconfig` on either side is merged; when both changed the same lines of
+the last two, it refuses and names the file. Files git ignores (a build, the
+code map) stay in `repo/`, which the one repository then ignores.
 
 Once converted, it runs `just public-profile` (below), so `repo/` gets the
-public profile files it is missing, not saved yet. Fill what it lists, then save;
-the way back refuses while they are unsaved.
+public profile files it is missing, not saved yet. Fill what it lists, then save.
+The way back puts a profile nobody edited or saved in `brain/from-repo-<time>/`
+and refuses while an edited one is unsaved. Saved profile files come back into
+the project, except `AGENTS.md`, `CLAUDE.md` and `GEMINI.md`: the shell's own are
+used, and `repo/`'s go to the same `brain/` folder if they differ. It prints
+what it put there.
 
 ## Several forks in one private shell
 

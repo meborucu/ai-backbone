@@ -10376,9 +10376,37 @@ check "and writes the public profile into repo/, not saved yet (spec 052)" \
   "grep -q '^Public profile of' <<<\"\$out\" && [ -f repo/AGENTS.md ] && [ -f repo/CONTRIBUTING.md ] && [ -f repo/.github/pull_request_template.md ] && ! git -C repo ls-files --error-unmatch AGENTS.md >/dev/null 2>&1"
 check "a prek registration in git's config is kept aside with the other hooks, not run in repo/ (issue #15)" \
   "[ -z \"\$(git -C repo config --get-all prek.managedhook)\" ] && ! git -C repo config --get-regexp '^hook\\.prek-managed-' && [ -f repo/.git/hooks/pre-commit.before-shell ]"
+# The printed way back, run right after the convert and after work in both places.
+cp -R "$cv" "$tmp/cv47-now"; cp -R "$cv" "$tmp/cv47-worked"
+cd "$tmp/cv47-now" || exit 1
+echo "a word" >> repo/SECURITY.md
+check "the way back refuses a profile file somebody edited and did not save" "says '^Not undone: repo/ has work not saved yet' just shell-convert back && [ -d repo/.git ] && [ -f repo/AGENTS.md ]"
+cp "$cv/repo/SECURITY.md" repo/SECURITY.md
+out=$(just shell-convert back 2>&1); rc=$?
+check "the way back works right after a convert, and says where the untouched profile went" \
+  "[ $rc -eq 0 ] && grep -q '^Kept in brain/from-repo-.* AGENTS\.md .*CONTRIBUTING\.md' <<<\"\$out\" && cmp -s brain/from-repo-*/CONTRIBUTING.md '$cv/repo/CONTRIBUTING.md' && [ \"\$(git ls-files | LC_ALL=C sort)\" = \"\$(cat '$tmp/cv47-files-before')\" ] && [ -z \"\$(git status --porcelain)\" ]"
+cd "$tmp/cv47-worked" || exit 1
+echo "Rules for the public code." >> repo/AGENTS.md; cp repo/AGENTS.md "$tmp/cv47-public-rules"
+{ echo repo-side.tmp; cat "$cv/repo/.gitignore"; } > repo/.gitignore
+echo shell-side.tmp >> .gitignore; printf '\n[*.shellside]\nindent_size = 7\n' >> .editorconfig
+just save "docs: the public rules, and settings in both" >/dev/null 2>&1
+mkdir -p repo/graphify-out; echo '{}' > repo/graphify-out/left.json
+cp .editorconfig "$tmp/cv47-shell-editorconfig"
+printf '\n[*.reposide]\nindent_size = 3\n' >> repo/.editorconfig; git -C repo commit -q --no-verify -am "chore: editor settings"
+out=$(just shell-convert back 2>&1); rc=$?
+check "the way back refuses settings changed in both in the same lines, and moves nothing" \
+  "[ $rc -ne 0 ] && grep -qx '  \.editorconfig' <<<\"\$out\" && grep -q '^Not undone: ' <<<\"\$out\" && [ -d repo/.git ] && cmp -s .editorconfig '$tmp/cv47-shell-editorconfig' && cmp -s repo/AGENTS.md '$tmp/cv47-public-rules'"
+git -C repo reset -q --hard HEAD~1
+out=$(just shell-convert back 2>&1); rc=$?
+check "the way back works after saved work in both, and keeps repo/'s own rules in brain/" \
+  "[ $rc -eq 0 ] && grep -q '^Kept in brain/from-repo-.* AGENTS\.md' <<<\"\$out\" && cmp -s brain/from-repo-*/AGENTS.md '$tmp/cv47-public-rules' && cmp -s AGENTS.md '$cv/AGENTS.md' && [ -f CONTRIBUTING.md ]"
+check "and merges .gitignore and .editorconfig changed on either side" \
+  "grep -qx repo-side.tmp .gitignore && grep -qx shell-side.tmp .gitignore && ! grep -qx 'repo/' .gitignore && cmp -s .editorconfig '$tmp/cv47-shell-editorconfig'"
+check "and the code map left in repo/ does not stop it or join the save" \
+  "[ -f repo/graphify-out/left.json ] && ! says '^repo/' git ls-files && git merge-base --is-ancestor '$cvhead' HEAD && [ -z \"\$(git status --porcelain)\" ]"
+cd "$cv" || exit 1
 # The checks below are about the move alone, so the profile goes again, as an
-# agent that never filled it would remove it: saved, repo/'s AGENTS.md would
-# meet the shell's on the way back, which refuses a file that is in both.
+# agent that never filled it would remove it.
 git -C repo clean -fdq
 check "repo/ keeps the whole earlier history, unrewritten, plus one commit" "git -C repo cat-file -e '$cvfirst' && git -C repo merge-base --is-ancestor '$cvhead' HEAD && [ \"\$(git -C repo rev-list --count HEAD)\" = $((cvn + 1)) ]"
 rl=$(git -C repo ls-files)

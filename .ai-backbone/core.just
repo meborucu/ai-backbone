@@ -6872,35 +6872,83 @@ shell-convert mode="":
     echo "  (the files return to one folder, repo/'s history stays, one commit brings the backbone files back; the shell's own history is kept in brain/)"
     echo
     just public-profile || echo "The public profile was not written; run: just public-profile"
+    # What was just written, by content: the way back tells it from unsaved work.
+    git -C repo ls-files -z -o --exclude-standard | while IFS= read -r -d '' f; do
+      printf '%s %s\n' "$(git -C repo hash-object --no-filters -- "$f")" "$f"
+    done > repo/.git/ai-backbone-profile
 
 # `just shell-convert back`: one repository again. repo/'s .git returns to the
 # root with its history, its files move back beside the shell's, and one
 # ordinary commit takes the shell's files in. The shell's own .git is kept in
-# brain/shell-git-<time>, never deleted. Refused while either has unsaved work
-# or a file of repo/ would land on one of the shell's.
+# brain/shell-git-<time>, never deleted. The public profile convert wrote and
+# nobody edited or saved, and repo/'s own AGENTS.md, CLAUDE.md and GEMINI.md
+# where the shell has one, go to brain/from-repo-<time>/, and it says so.
+# .gitignore, .gitattributes and .editorconfig are in both, so what changed on
+# each side since the convert is merged. Refused while either has unsaved work,
+# another file of repo/ would land on one of the shell's, or that merge clashes.
 _shell-back:
     #!/usr/bin/env bash
     set -euo pipefail
     no() { echo "Not undone: $1 Nothing was moved."; exit 1; }
     [ "$(just _code-dir)" = repo ] || no "this project is not a shell."
     [ -d repo/.git ] || no "repo/ has no .git of its own."
-    [ -z "$(git -C repo status --porcelain --untracked-files=all)" ] || no "repo/ has work not saved yet."
+    profile=repo/.git/ai-backbone-profile
+    unsaved=$(git -C repo status --porcelain --untracked-files=no)
+    while IFS= read -r -d '' f; do
+      grep -qsxF -- "$(git -C repo hash-object --no-filters -- "$f" 2>/dev/null) $f" "$profile" || unsaved=yes
+    done < <(git -C repo ls-files -z -o --exclude-standard)
+    [ -z "$unsaved" ] || no "repo/ has work not saved yet."
     if [ -d .git ] && [ -n "$(git status --porcelain --untracked-files=all)" ]; then no "the shell has work not saved yet."; fi
     both='^(\.gitignore|\.gitattributes|\.editorconfig)$'
-    clash=$({ git -C repo ls-files | grep -vE "$both" || true; } | while IFS= read -r f; do [ ! -e "$f" ] || printf '  %s\n' "$f"; done)
+    rules='^(AGENTS|CLAUDE|GEMINI)\.md$'
+    clash=$({ git -C repo ls-files | grep -vE "$both|$rules" || true; } | while IFS= read -r f; do [ ! -e "$f" ] || printf '  %s\n' "$f"; done)
     if [ -n "$clash" ]; then printf '%s\n' "$clash"; no "the files above are in repo/ and in the shell both; rename or remove one of each."; fi
+    # The shell's first commit holds these three as they were at the convert.
+    m=$(mktemp -d); trap 'rm -rf "$m"' EXIT
+    first=""; if [ -d .git ]; then first=$(git rev-list --max-parents=0 HEAD | tail -n 1); fi
+    for f in .gitignore .gitattributes .editorconfig; do
+      if [ ! -f "$f" ] || [ ! -f "repo/$f" ]; then continue; fi
+      git show "${first:-none}:$f" > "$m/base" 2>/dev/null || : > "$m/base"
+      cp "$f" "$m/shell"; union=""
+      if [ "$f" = .gitignore ]; then
+        union=--union
+        if ! grep -qx 'repo/' "repo/$f"; then
+          for x in base shell; do grep -vx 'repo/' "$m/$x" > "$m/t" || true; mv "$m/t" "$m/$x"; done
+        fi
+      fi
+      git merge-file -p -q $union "$m/shell" "$m/base" "repo/$f" > "$m/$f" || clash="$clash  $f"$'\n'
+    done
+    if [ -n "$clash" ]; then printf '%s' "$clash"; no "the files above changed in repo/ and in the shell both, in the same lines; make the two the same and save."; fi
+    now=$(date +%Y%m%d-%H%M%S); aside="brain/from-repo-$now"; put=""
+    while IFS= read -r -d '' f; do
+      if git -C repo ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then
+        if ! [[ "$f" =~ $rules ]] || [ ! -e "$f" ]; then continue; fi
+        if cmp -s "repo/$f" "$f"; then rm -f "repo/$f"; continue; fi
+      fi
+      mkdir -p "$(dirname "$aside/$f")"; mv "repo/$f" "$aside/$f"; put="$put $f"
+    done < <(git -C repo ls-files -z -c -o --exclude-standard)
+    rm -f "$profile"
     keep=""
-    if [ -d .git ]; then mkdir -p brain; keep="brain/shell-git-$(date +%Y%m%d-%H%M%S)"; mv .git "$keep"; fi
+    if [ -d .git ]; then mkdir -p brain; keep="brain/shell-git-$now"; mv .git "$keep"; fi
     hooks=$(git -C repo rev-parse --path-format=absolute --git-path hooks)
     for h in pre-commit commit-msg pre-push; do
       if grep -qs 'ai-backbone spec 047' "$hooks/$h"; then rm -f "$hooks/$h"; fi
       if [ -f "$hooks/$h.before-shell" ]; then mv "$hooks/$h.before-shell" "$hooks/$h"; fi
     done
     while IFS= read -r -d '' f; do
+      if [ ! -e "repo/$f" ] && [ ! -L "repo/$f" ]; then continue; fi
       mkdir -p "$(dirname "$f")"; mv -f "repo/$f" "$f"
+      if [ -f "$m/$f" ]; then cat "$m/$f" > "$f"; fi
     done < <(git -C repo ls-files -z)
     mv repo/.git .git
     find repo -depth -type d -empty -delete 2>/dev/null || true
+    # What is left there (the code map, a build) was ignored by rules that name
+    # repo/'s own folders, so the one repository ignores the folder itself.
+    if [ -e repo ]; then
+      mkdir -p .git/info
+      grep -qsx '/repo/' .git/info/exclude || printf '/repo/\n' >> .git/info/exclude
+    fi
+    if [ -n "$put" ]; then echo "Kept in $aside, not in the project:$put"; fi
     toml=.ai-backbone/project.toml
     if grep -vE '^[[:space:]]*(layout[[:space:]]*=|#)' "$toml" | grep -q '[^[:space:]]'; then
       grep -vE '^[[:space:]]*layout[[:space:]]*=' "$toml" > "$toml.t"; mv "$toml.t" "$toml"
