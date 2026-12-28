@@ -180,8 +180,9 @@ runs the repository tests and makes one local commit only when a file changed.
   missing or changed file stops the move and names it; the old folder is never removed
   while the check is red.
 - Before the strip commit, every removed file not owned by the manifest's `[project]`
-  section must already have the same content in the shell, allowing only the move's
-  path rewrites, or is copied to `brain/<name>/from-repo/<path>` and checked by content.
+  section, and every one on a manifest path outside `.ai-backbone/` whose content is not
+  the shell's copy (a project's own `.editorconfig` or skill), must already have the same
+  content in the shell, allowing only the move's path rewrites, or is copied to `brain/<name>/from-repo/<path>` and checked by content.
   A failed or conflicting preservation copy stops the strip and names the file. The
   final report counts removed, backbone-owned, shell-copied, preserved and remaining
   repository files.

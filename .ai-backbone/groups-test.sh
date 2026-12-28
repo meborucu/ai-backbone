@@ -862,6 +862,7 @@ printf 'retired project material\n' > "$g48repair/.archive/retired.txt"
 printf 'project audit lenses\n' > "$g48repair/docs/audit-lenses.md"
 printf '[[unwatched]]\nname = "project-tool"\n' > "$g48repair/docs/upstream.toml"
 printf 'project-map/\n' > "$g48repair/.graphifyignore"
+printf 'root = true\n\n[*]\nindent_style = tab\n' > "$g48repair/.editorconfig"
 cat > "$g48repair/stack.just" <<'EOF'
 test:
 	@test -f docs/adr/0001-repair.md
@@ -904,6 +905,8 @@ check "group-strip finishes an existing move with the same ordinary commit" \
   "[ \$repair_rc -eq 0 ] && [ \"\$(git -C repos/g48-repair log -1 --format=%s)\" = 'chore: move the backbone and private notes to the workspace shell' ] && [ ! -e repos/g48-repair/.ai-backbone ] && [ ! -e repos/g48-repair/docs/specs ] && [ -f repos/g48-repair/docs/adr/0001-repair.md ] && [ ! -e repos/g48-repair/AGENTS.md ] && [ -f repos/g48-repair/app.txt ] && [ -f repos/g48-repair/LICENSE ]"
 check "group-strip preserves every project-owned removal byte for byte under from-repo" \
   "cmp -s '$g48repair/.archive/retired.txt' brain/g48-repair/from-repo/.archive/retired.txt && cmp -s '$g48repair/docs/audit-lenses.md' brain/g48-repair/from-repo/docs/audit-lenses.md && cmp -s '$g48repair/docs/upstream.toml' brain/g48-repair/from-repo/docs/upstream.toml && cmp -s '$g48repair/.graphifyignore' brain/g48-repair/from-repo/.graphifyignore && tail -n 1 '$tmp/g48-repair.out' | grep -qE '^Strip report: removed [0-9]+, backbone-owned [0-9]+, in the shell [0-9]+, copied to from-repo [0-9]+, left in the repo [0-9]+\$'"
+check "group-strip preserves the project's own file on a manifest path, and copies no backbone file that is unchanged" \
+  "[ ! -e repos/g48-repair/.editorconfig ] && cmp -s '$g48repair/.editorconfig' brain/g48-repair/from-repo/.editorconfig && [ -f '$g48repair/.agents/skills/spec/SKILL.md' ] && [ ! -e brain/g48-repair/from-repo/.agents/skills/spec/SKILL.md ] && [ ! -e brain/g48-repair/from-repo/.ai-backbone/core.just ]"
 check "group-strip keeps stack recipes and tests before and after" \
   "grep -q \"import? 'stack.just'\" repos/g48-repair/Justfile && ! grep -q '.ai-backbone/core.just' repos/g48-repair/Justfile && [ \"\$(cat '$tmp/g48-repair-test.log')\" = \"\$(printf '$g48_real/repos/g48-repair\\n$g48_real/repos/g48-repair\\n$g48_real/repos/g48-repair')\" ] || { cat repos/g48-repair/Justfile '$tmp/g48-repair.out' '$tmp/g48-repair-test.log'; false; }"
 check "the shell runs a stripped repository's own stack tests" \

@@ -988,10 +988,15 @@ def guard_strip_files(root, name, repo, files, owned, copied, replacements):
     counts = {"backbone": 0, "shell": 0, "copied": 0}
     failed = []
     for relative in files:
-        if relative.as_posix() in owned:
+        source = repo / relative
+        # A manifest path is the backbone's only while its content is: a project
+        # may have kept its own .editorconfig or skill there (adopt leaves it).
+        # Under .ai-backbone/ an older version differs too, and nothing is the project's.
+        if relative.as_posix() in owned and (
+            relative.parts[0] == ".ai-backbone" or shell_copy_matches(source, root / relative, ())
+        ):
             counts["backbone"] += 1
             continue
-        source = repo / relative
         destination = shell_copy_destination(root, name, relative, copied)
         if destination and destination.is_file() and shell_copy_matches(source, destination, replacements):
             counts["shell"] += 1
