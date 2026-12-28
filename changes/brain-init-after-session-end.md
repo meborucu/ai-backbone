@@ -1,0 +1,1 @@
+**`just brain-init` finishes a half-made `brain/`.** In a fresh clone `just session-end` run first made only the journal folder, and `brain-init` then said "brain/ already exists" and left the README and the journal template out; it now adds what is missing, names it, and writes over nothing.

@@ -1264,6 +1264,13 @@ check "hooks-install turns a prek registration in git's config into hook files (
   "just hooks-install >/dev/null 2>&1 && [ -z \"\$(git config --get-all prek.managedhook)\" ] && ! git config --get-regexp '^hook\\.prek-managed-' && [ -f .git/hooks/pre-commit ] && [ -f .git/hooks/commit-msg ]"
 check "plain just shows the save command"             "says 'just save' just"
 check "save on a clean tree is calm"                  "says 'Nothing new to save|yeni bir şey yok' just save x"
+# A fresh clone has no brain/ (git never carries it). session-end run first made the
+# journal folder alone, and brain-init then took that half for the whole.
+( git clone -q . "$tmp/half-brain" && cd "$tmp/half-brain" && just session-end && echo "what I did" > "brain/01-journal/$(date +%Y-%m-%d).md" && echo mine > brain/README.md ) >/dev/null 2>&1
+out=$(cd "$tmp/half-brain" && just brain-init 2>&1)
+check "brain-init after session-end adds what is missing, and says so" "[ -f '$tmp/half-brain/brain/_templates/journal.md' ] && [ -d '$tmp/half-brain/brain/02-research' ] && grep -q '^brain/ was there.*_templates/journal.md' <<<\"\$out\""
+check "and writes over nothing that was in brain/"      "[ \"\$(cat '$tmp/half-brain/brain/README.md')\" = mine ] && [ \"\$(cat '$tmp/half-brain/brain/01-journal/'*.md)\" = 'what I did' ]"
+check "a brain/ with nothing missing is left alone"     "[ \"\$(cd '$tmp/half-brain' && just brain-init 2>&1)\" = 'brain/ already exists.' ]"
 check "spec name becomes a slug"                      "just spec 'İlk Fikir' && [ -f docs/specs/001-ilk-fikir.md ]"
 check "a fresh spec asks why the change belongs here"  "grep -q '^Why here, not in a project, a module or the app?' docs/specs/001-ilk-fikir.md"
 check "just spec refuses a name that starts with a dash" "! just spec --help && ! compgen -G 'docs/specs/*-help.md' && says 'does not start with a dash' just spec --help"

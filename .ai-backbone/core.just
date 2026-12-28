@@ -920,13 +920,22 @@ doctor:
 brain-init:
     #!/usr/bin/env bash
     set -euo pipefail
-    if [ -d brain ]; then echo "brain/ already exists."; exit 0; fi
-    mkdir -p brain/01-journal brain/02-research brain/03-stack brain/04-chat-archive brain/05-files brain/06-marketing brain/_templates
-    if [ -d .ai-backbone/brain-template ]; then
-      cp -R .ai-backbone/brain-template/. brain/
-      just _stamp-brain-lang brain/_templates/journal.md
+    # A brain/ that is there may be half of one: session-end in a fresh clone makes
+    # the journal folder alone. What it lacks is added, and no file is written over.
+    had=""; [ ! -d brain ] || had=yes
+    lacks=""; tpl=.ai-backbone/brain-template
+    if [ -d "$tpl" ]; then
+      while IFS= read -r f; do [ -e "brain/$f" ] || lacks="$lacks$f"$'\n'; done < <(cd "$tpl" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)
     fi
-    echo "brain/ created. Write in your own language. It is never committed."
+    if [ -n "$had" ] && [ -z "$lacks" ]; then echo "brain/ already exists."; exit 0; fi
+    mkdir -p brain/01-journal brain/02-research brain/03-stack brain/04-chat-archive brain/05-files brain/06-marketing brain/_templates
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      mkdir -p "brain/$(dirname "$f")"; cp "$tpl/$f" "brain/$f"
+      if [ "$f" = _templates/journal.md ]; then just _stamp-brain-lang "brain/$f"; fi
+    done <<<"$lacks"
+    if [ -n "$had" ]; then echo "brain/ was there and stays as it is. Added what was missing: $(printf '%s' "$lacks" | paste -s -d ' ' -)"
+    else echo "brain/ created. Write in your own language. It is never committed."; fi
     # A project fetched again after a lost disk arrives without its vault, and
     # the empty one made above is the wrong one to go on with: the next
     # session-end would lay its blank README and journal template over the ones
