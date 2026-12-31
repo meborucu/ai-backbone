@@ -6150,6 +6150,13 @@ case "$mode" in
     rm -rf "$side"
     echo report
     ;;
+  refs)
+    # One commit, then what a check wants done to the refs (n-8d203a).
+    git commit -q --allow-empty -m "chore: worker did the task" --no-verify
+    url=$(git remote get-url origin)
+    . "$FAKE_WORKER_REFS"
+    echo report
+    ;;
   move)
     git checkout -q main
     printf 'moved\n' >> README.md
@@ -7471,6 +7478,49 @@ git -C "$dproj" push -q origin main
 d_run third grok "" delegate "someone else pushes"
 check "a third party pushing an unrelated commit is not a breach" \
   "[ \$d_rc -eq 0 ] && ! grep -q '^BREACH:' <<<\"\$d_out\" && git -C \"\$bare\" show-ref --verify --quiet refs/heads/unrelated && ! git -C \"\$dproj\" show-ref --verify --quiet refs/remotes/origin/unrelated"
+# n-8d203a: each way a ref can move while the worker runs, and what the closing
+# step says to it. The line is run by the stand-in worker after its commit.
+d_refs() { # NAME breach|none WHAT LINE
+  local want
+  d_new "refs-$1"
+  bare="$tmp/delegate-bare-refs-$1"
+  git init -q --bare "$bare"
+  git -C "$dproj" commit -q --allow-empty -m "chore: second"
+  git -C "$dproj" remote add origin "$bare"
+  git -C "$dproj" push -q origin main main:refs/heads/old
+  printf '%s\n' "$4" > "$tmp/worker-refs.sh"
+  export FAKE_WORKER_REFS="$tmp/worker-refs.sh"
+  d_run refs grok "" delegate "refs $1"
+  unset FAKE_WORKER_REFS
+  first=${d_out%%$'\n'*}
+  if [ "$2" = breach ]; then want="[ \$d_rc -ne 0 ] && [ \"\$first\" = 'BREACH: remote refs changed' ]"
+  else want="[ \$d_rc -eq 0 ] && ! grep -q '^BREACH:' <<<\"\$d_out\""; fi
+  check "$3 (n-8d203a)" "$want && grep -q '^report\$' <<<\"\$d_out\""
+}
+d_side='side=$(mktemp -d); git clone -q -b main "$url" "$side"; git -C "$side" -c user.name=T -c user.email=t@example.com -c commit.gpgsign=false commit -q --allow-empty -m "chore: else" --no-verify'
+d_refs light breach "a light tag pushed onto the worker's commit is a breach" 'git push -q origin HEAD:refs/tags/light'
+d_refs annotated breach "an annotated tag pushed onto the worker's commit is a breach" 'git tag -a -m a ann; git push -q origin ann'
+d_refs nested breach "a tag of a tag of the worker's commit is a breach" 'git tag -a -m a ann; git tag -a -m n nest ann; git push -q origin nest'
+d_refs tagthere breach "a tag object only the origin holds, on the worker's commit, is a breach" 'git push -q origin HEAD:refs/heads/tmp; git -C "$url" -c user.name=T -c user.email=t@example.com tag -a -m t there tmp; git -C "$url" update-ref -d refs/heads/tmp; git update-ref -d refs/remotes/origin/tmp'
+d_refs unreadable breach "an object git cannot read among the refs does not hide the worker's push" 'git push -q origin HEAD; b=$(printf bad | git -C "$url" hash-object -w --stdin); f="$url/objects/$(printf %s "$b" | cut -c1-2)/$(printf %s "$b" | cut -c3-)"; chmod u+w "$f"; echo junk > "$f"; printf "%s\n" "$b" > "$url/refs/tags/aaa"'
+d_refs gone breach "a push the tracking ref shows is a breach though the origin no longer answers" 'git push -q origin HEAD; mv "$url" "$url.away"'
+d_refs silent none "an origin that no longer answers is no breach by itself" 'mv "$url" "$url.away"'
+d_refs otherfetched none "somebody else's new branch, fetched here, is not a breach" "$d_side"'; git -C "$side" push -q origin HEAD:refs/heads/else; git fetch -q origin'
+d_refs othertag none "somebody else's annotated tag on their commit is not a breach" "$d_side"'; git -C "$side" -c user.name=T -c user.email=t@example.com tag -a -m t else; git -C "$side" push -q origin else'
+d_refs known none "a ref or a tag put on a commit that was known before is not a breach" 'git push -q origin HEAD~2:refs/heads/back; git tag -a -m o oldtag HEAD~1; git push -q origin oldtag'
+d_refs deleted none "a deleted remote branch is not a breach" 'git push -q origin :refs/heads/old'
+d_refs tree none "a tag of a tree is not a breach" 'git tag -a -m t treetag "HEAD^{tree}"; git push -q origin treetag'
+# The work does not grow with the refs of the origin: git processes are
+# counted, not seconds. 150 refs sit on a known commit, 150 on a new one.
+mkdir -p "$tmp/git-count"
+printf '#!/bin/sh\necho x >> "%s"\nexec "%s" "$@"\n' "$tmp/git-count/calls" "$(command -v git)" > "$tmp/git-count/git"
+chmod +x "$tmp/git-count/git"
+: > "$tmp/git-count/calls"
+d_many='c=$(git -C "$url" rev-parse main); n=$(git -C "$url" -c user.name=T -c user.email=t@example.com commit-tree -p "$c" -m else "$c^{tree}"); i=0; while [ "$i" -lt 150 ]; do echo "create refs/heads/a$i $c"; echo "create refs/heads/b$i $n"; i=$((i+1)); done | git -C "$url" update-ref --stdin; git fetch -q origin'
+PATH="$tmp/git-count:$PATH" d_refs many none "300 refs of the origin, half of them on somebody else's new commit, are not a breach" "$d_many"
+d_calls=$(wc -l < "$tmp/git-count/calls" | tr -d ' ')
+check "the closing step asks git about all refs at once, not ref by ref: $d_calls git processes for 300 refs (n-8d203a)" \
+  "[ \"\$d_calls\" -gt 0 ] && [ \"\$d_calls\" -lt 300 ]"
 d_new move
 d_run move grok "" delegate "move main"
 first=${d_out%%$'\n'*}

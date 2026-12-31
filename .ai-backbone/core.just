@@ -3924,6 +3924,20 @@ delegate task="" fork-task="": (_requires-wsl "delegate")
       if [ -n "$origin_dir" ]; then git -C "$origin_dir" for-each-ref --format='%(objectname)' 2>/dev/null || true; fi
     } > "$tips"
     if git show-ref --verify --quiet "refs/heads/$branch"; then
+      # n-8d203a: the loop below runs up to four git processes a ref, minutes
+      # with 1,400 refs. So first drop, in a few processes for all of them,
+      # the tips that name no new commit of this branch. The loop still
+      # decides; when a step here fails, it reads the whole list.
+      peel_tips() { sed 's/.*/&^{commit} &/' | git -C "$1" cat-file --batch-check='%(objectname) %(rest)' 2>/dev/null; }
+      own_new="$dir/${id}.own"
+      peeled="$dir/${id}.peeled"
+      if git rev-list "refs/heads/$branch" 2>/dev/null | sort | comm -23 - "$before_known" > "$own_new" 2>/dev/null \
+        && peel_tips . < "$tips" > "$peeled" \
+        && { [ -z "$origin_dir" ] || awk '$2 == "missing" { sub(/\^.*/, "", $1); print $1 }' "$peeled" | peel_tips "$origin_dir" >> "$peeled"; } \
+        && awk 'NR == FNR { own[$1]; next } ($1 in own) { print $2 }' "$own_new" "$peeled" > "$tips.left"; then
+        mv "$tips.left" "$tips"
+      fi
+      rm -f "$own_new" "$peeled" "$tips.left"
       while IFS= read -r obj; do
         [ -n "$obj" ] || continue
         commit=$(git rev-parse -q --verify "${obj}^{commit}" 2>/dev/null || true)
