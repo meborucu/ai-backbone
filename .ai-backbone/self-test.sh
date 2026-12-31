@@ -10501,9 +10501,18 @@ EOF
 cat > "$wk/serve.sh" << EOF
 #!/bin/sh
 port=\$("$py" -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
-"$py" -m http.server --bind 127.0.0.1 "\$port" >/dev/null 2>&1 &
-i=0
-while ! lsof -nP -iTCP:"\$port" -sTCP:LISTEN >/dev/null 2>&1 && [ \$i -lt 100 ]; do sleep 0.1; i=\$((i+1)); done
+"$py" -m http.server --bind 127.0.0.1 "\$port" >"\$1.log" 2>&1 &
+srv=\$!
+t0=\$(date +%s)
+seen="lsof shows it"
+# By time, not by a count of tries, and it says how it ended (n-4c86af).
+until lsof -nP -iTCP:"\$port" -sTCP:LISTEN >/dev/null 2>&1; do
+  if ! kill -0 "\$srv" 2>/dev/null; then seen="it is gone"; break; fi
+  if [ \$((\$(date +%s) - t0)) -ge 60 ]; then seen="lsof does not show it"; break; fi
+  sleep 0.1
+done
+echo "serve.sh: server \$srv on port \$port: \$seen after \$((\$(date +%s) - t0)) s"
+cat "\$1.log"
 echo "\$port" > "\$1"
 EOF
 chmod +x "$wk/timed.sh" "$wk/serve.sh"
@@ -10525,7 +10534,7 @@ check "the lock is gone when the walks are done" "[ ! -e '$wk/walk.lock' ]"
 if command -v lsof >/dev/null 2>&1; then
   walk "$wk/serve.sh" "$wk/port" > "$wk/serve.out" 2>&1
   check "a server the walk started is closed when the walk returns" \
-    "[ -s '$wk/port' ] && grep -q 'walk lock: closed' '$wk/serve.out' && ! lsof -nP -iTCP:\"\$(cat '$wk/port')\" -sTCP:LISTEN"
+    "{ [ -s '$wk/port' ] && grep -q 'walk lock: closed' '$wk/serve.out' && ! lsof -nP -iTCP:\"\$(cat '$wk/port')\" -sTCP:LISTEN; } || { echo 'serve.out:'; cat '$wk/serve.out'; false; }"
   # The delegate report names what still listens inside the job's repository.
   mkdir -p "$wk/inside" "$wk/outside"
   # Let the server bind a free port and report it after it starts listening.

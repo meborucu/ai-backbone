@@ -1,0 +1,1 @@
+**The self-test of the walk lock waits for its server by time, and a red one says what happened.** The stand-in walk gave up on its server after 100 looks with `lsof`; it now waits up to 60 seconds, and stops at once when the server is gone. When the check "a server the walk started is closed when the walk returns" fails, it prints the walk's own output.
