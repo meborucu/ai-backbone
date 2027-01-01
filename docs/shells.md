@@ -438,7 +438,8 @@ caches such as `target/`,
 `node_modules/`, `.dart_tool/` and `build/` are named in the plan and skipped.
 After verification, the copied local files are removed from the new repository; an
 untouched old remote-backed folder keeps its copies. Before any strip commit, every
-removed file outside the manifest's `[project]` section must already exist in the
+removed file outside the manifest's `[project]` section, and every manifest file
+outside `.ai-backbone/` that differs from the shell's copy, must already exist in the
 shell with the same content (path-only move rewrites included), or its original is
 copied to `brain/<name>/from-repo/<path>` and checked byte for byte. A failed or
 conflicting copy stops the strip and names the file. The final report counts removed,
