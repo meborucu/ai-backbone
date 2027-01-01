@@ -3933,11 +3933,11 @@ delegate task="" fork-task="": (_requires-wsl "delegate")
       peeled="$dir/${id}.peeled"
       if git rev-list "refs/heads/$branch" 2>/dev/null | sort | comm -23 - "$before_known" > "$own_new" 2>/dev/null \
         && peel_tips . < "$tips" > "$peeled" \
-        && { [ -z "$origin_dir" ] || awk '$2 == "missing" { sub(/\^.*/, "", $1); print $1 }' "$peeled" | peel_tips "$origin_dir" >> "$peeled"; } \
+        && { [ -z "$origin_dir" ] || { awk '$2 == "missing" { sub(/\^.*/, "", $1); print $1 }' "$peeled" > "$peeled.missing" && peel_tips "$origin_dir" < "$peeled.missing" >> "$peeled"; }; } \
         && awk 'NR == FNR { own[$1]; next } ($1 in own) { print $2 }' "$own_new" "$peeled" > "$tips.left"; then
         mv "$tips.left" "$tips"
       fi
-      rm -f "$own_new" "$peeled" "$tips.left"
+      rm -f "$own_new" "$peeled" "$peeled.missing" "$tips.left"
       while IFS= read -r obj; do
         [ -n "$obj" ] || continue
         commit=$(git rev-parse -q --verify "${obj}^{commit}" 2>/dev/null || true)
