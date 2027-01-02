@@ -10409,7 +10409,7 @@ _vault-copy mode="":
     me=$(scutil --get LocalHostName 2>/dev/null) || me=""
     me="${me:-$net}"
     if [ -n "$on" ] && [ -n "$me" ] && [ "${on%%.*}" != "${me%%.*}" ] && [ "${on%%.*}" != "${net%%.*}" ]; then
-      skip "brain/ was not copied: $dest holds the copy written on the computer $on, and this one is $me. Nothing was written over it. If both are in use, give this one a folder of its own: git config --global ai-backbone.vault-copy \"<folder>\". If this computer was renamed or replaces that one, first put back into brain/ what only the copy holds, then remove $dest/about-this-copy.txt and run just session-end again."
+      skip "brain/ was not copied: $dest holds the copy written on the computer $on, and this one is $me. Nothing was written over it. If both are in use, give this one a folder of its own: git config --global ai-backbone.vault-copy \"<folder>\" (without --global in a project that names a place of its own). If this computer was renamed or replaces that one, first put back into brain/ what only the copy holds, then remove $dest/about-this-copy.txt and run just session-end again."
     fi
     was=$(sed -n 's/^Written by just session-end, last on .*, from //p; s/^Written by just _vault-copy, last on .*, from //p' "$dest/about-this-copy.txt" 2>/dev/null || true)
     # A project that moved can leave a link at its old path: the marker names
