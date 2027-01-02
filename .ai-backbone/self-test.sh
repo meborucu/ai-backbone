@@ -1491,6 +1491,10 @@ mkdir -p src/deep; echo root > same.txt; echo deep > src/deep/same.txt; echo 0 >
 git add -A; git commit -qm "feat: two files of one name" --no-verify >/dev/null 2>&1
 out=$(cd src/deep && just archive same.txt 2>&1)
 check "archive reads the path from the folder it is typed in" "[ \"\$(cat .archive/same.txt)\" = deep ] && [ \"\$(cat same.txt)\" = root ] && [ ! -e src/deep/same.txt ] && grep -qxF '  moved   src/deep/same.txt -> .archive/same.txt' <<<\"\$out\""
+out=$(cd src/deep && just archive "" 2>&1); rc=$?
+check "and an empty name does not archive the folder it is typed in" "[ $rc -ne 0 ] && [ -d src/deep ] && [ ! -e .archive/deep ] && grep -q '^No such file or folder' <<<\"\$out\""
+echo dash > ./-dash.md
+check "and a name that begins with a dash is a file, not an option" "just archive ./-dash.md && [ -f .archive/-dash.md ] && [ ! -e ./-dash.md ]"
 git add -A; git commit -qm "chore: one retired" --no-verify >/dev/null 2>&1
 torn_base=$(git symbolic-ref --short HEAD)
 git checkout -qb torn; echo 1 > torn.txt; git commit -qam "feat: one" --no-verify

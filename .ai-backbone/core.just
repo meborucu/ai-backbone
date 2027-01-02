@@ -7384,7 +7384,9 @@ archive path:
     # Read from the folder `just` was typed in, as `just save` reads a path: the
     # recipe runs at the root, where another file can have the same name.
     from={{quote(invocation_directory())}}
-    src="$1"; case "$src" in /*|[A-Za-z]:*) ;; *) src="$from/$src" ;; esac
+    # An empty name (an unset "$f") would be that folder itself, whole.
+    src="$1"; if [ -z "$src" ]; then echo "No such file or folder: the name is empty."; exit 1; fi
+    case "$src" in /*|[A-Za-z]:*) ;; *) src="$from/$src" ;; esac
     while case "$src" in ?*/) true ;; *) false ;; esac; do src="${src%/}"; done
     if [ ! -e "$src" ]; then echo "No such file or folder: $src"; exit 1; fi
     # Named from the root. A link is moved itself, not what it points to.
@@ -7398,7 +7400,7 @@ archive path:
     if [ ! -f .archive/README.md ] && [ -f .ai-backbone/templates/archive-README.md ]; then
       cp .ai-backbone/templates/archive-README.md .archive/README.md; echo "  added   .archive/README.md"
     fi
-    dst=".archive/$(basename "$src")"
+    dst=".archive/${src##*/}"
     if [ -e "$dst" ]; then echo "$dst already exists. Rename one of them first."; exit 1; fi
     # Without -k: with it git leaves out what it cannot move (a file in a merge
     # conflict) and still ends well.
